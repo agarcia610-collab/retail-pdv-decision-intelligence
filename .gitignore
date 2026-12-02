@@ -1,0 +1,16 @@
+# Datos reales confidenciales (NUNCA subir a GitHub)
+backend/datos/
+*.xlsx
+*.xls
+
+# Entornos y dependencias
+node_modules/
+frontend/dist/
+__pycache__/
+*.py[cod]
+venv/
+.env
+
+# Archivos del sistema
+.DS_Store
+Thumbs.db
