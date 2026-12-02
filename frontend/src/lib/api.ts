@@ -89,3 +89,47 @@ export async function fetchCurvaTienda(idTienda: string, anioMes?: string): Prom
     presupuesto: json.tienda.personas_presupuesto,
   };
 }
+
+export interface EscenarioTurno {
+  id: string;
+  nombre: string;
+  recomendado: boolean;
+  riesgo_operativo: string;
+  reduccion_recargos_pct: number;
+  ahorro_estimado_cop: number;
+  costo_laboral_proyectado_cop: number;
+  pct_costo_laboral_proyectado: number;
+  punto_equilibrio_proyectado_cop: number;
+  reduccion_punto_equilibrio_cop: number;
+  descripcion: string;
+}
+
+export interface RespuestaEscenariosAPI {
+  id_tienda: string;
+  nombre_tienda: string;
+  formato: string;
+  horario_24h: boolean;
+  periodo: string;
+  linea_base: {
+    ventas_pos_cop: number;
+    costo_laboral_cop: number;
+    costo_recargos_cop: number;
+    pct_costo_laboral: number;
+    punto_equilibrio_cop: number;
+    horas_valle_detectadas: number;
+    franjas_valle: string[];
+    horas_madrugada_activas: number;
+  };
+  escenarios: EscenarioTurno[];
+}
+
+export async function fetchEscenariosTienda(idTienda: string, anioMes?: string): Promise<RespuestaEscenariosAPI> {
+  const url = new URL(`${API_BASE}/api/escenarios-turnos/${encodeURIComponent(idTienda)}`);
+  if (anioMes && anioMes !== "Q1") {
+    url.searchParams.set("anio_mes", anioMes);
+  }
+
+  const res = await fetch(url.toString());
+  if (!res.ok) throw new Error(`Error HTTP ${res.status}`);
+  return (await res.json()) as RespuestaEscenariosAPI;
+}

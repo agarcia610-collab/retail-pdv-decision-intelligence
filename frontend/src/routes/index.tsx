@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Selector } from "@/components/planta/filters";
 import { DemandCurve, EfficiencyMatrix } from "@/components/planta/charts";
+import { EscenariosTurnos } from "@/components/planta/escenarios";
 import { ESTADOS, badgeEstado, puntoEstado, ZONAS, calcularKpis, ciudadesDisponibles, cop, filtrarTiendas, pct, tiendasDisponibles, type Filtros, type Tienda } from "@/lib/planta";
 import { descargarInforme } from "@/lib/informe";
 
@@ -77,7 +78,8 @@ function Index() {
       <Kpis tiendas={tiendas} />
 
       {tab === "general" ? <div id="panel-general" role="tabpanel" aria-labelledby="tab-general"><div className="chart-grid"><EfficiencyMatrix tiendas={tiendas} onSelect={setDetalle} />{curvaTienda && <DemandCurve tienda={curvaTienda} tiendas={tiendas} onChange={setCurvaId} />}</div></div> : <div id="panel-plan" role="tabpanel" aria-labelledby="tab-plan" className="plan-summary"><div className="plan-summary-item"><ClipboardList className="size-6 text-warning-ink" /><div><strong>{criticas} tiendas prioritarias</strong><p>Intervención comercial y de dotación</p></div></div><div className="plan-summary-item savings"><PiggyBank className="size-6 text-success-ink" /><div><strong>{cop(k.ahorro)}</strong><p>Ahorro Meta sobre recargos</p></div></div></div>}
-
+      {curvaTienda && <EscenariosTurnos idTienda={curvaTienda.id} />}
+      
       <section className="management" aria-label="Gestión de tiendas y plan de acción">
         <div className="management-header"><div><h2 className="management-title">Gestión de tiendas y plan de acción<span>{tiendas.length}</span></h2><p className="management-description">Seguimiento de indicadores y recomendaciones por punto de venta.</p></div><Selector label="Filtrar estado de tiendas" value={estado} onChange={setEstado} options={[{ ...TODOS, label: "Todos los estados" }, ...ESTADOS.map((value) => ({ value, label: value }))]} className="chart-select state-select" /></div>
         <div className="table-wrap"><table className="stores-table"><thead><tr><th>ID tienda</th><th>Zona</th><th>Ciudad</th><th className="table-numeric">Ventas Q1 (COP)</th><th className="table-numeric">% Nómina</th><th className="table-numeric">Recargos (COP)</th><th className="table-numeric">Ahorro Meta (COP)</th><th className="table-numeric">Margen %</th><th>Estado</th><th>Acción recomendada</th></tr></thead><tbody>{tabla.map((t) => <tr key={t.id}>

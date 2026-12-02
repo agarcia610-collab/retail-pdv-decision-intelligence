@@ -9,6 +9,7 @@ from app.engine.analitica_pdv import (
     obtener_matriz_consolidada,
     obtener_curva_horaria,
     simular_reduccion_recargos,
+    simular_escenarios_turnos,
 )
 
 app = FastAPI(
@@ -79,4 +80,15 @@ def endpoint_simulacion_recargos(
     resultado = simular_reduccion_recargos(db, id_tienda=id_tienda, porcentaje_reduccion=reduccion_pct)
     if not resultado:
         raise HTTPException(status_code=404, detail=f"Sin datos financieros para tienda '{id_tienda}'")
+    return resultado
+
+@app.get("/api/escenarios-turnos/{id_tienda}")
+def endpoint_escenarios_turnos(
+    id_tienda: str,
+    anio_mes: str | None = Query(default=None, description="Ej: 2026-01 o Q1"),
+    db: Session = Depends(get_db),
+):
+    resultado = simular_escenarios_turnos(db, id_tienda=id_tienda, anio_mes=anio_mes)
+    if not resultado:
+        raise HTTPException(status_code=404, detail=f"Sin datos para simular escenarios en tienda '{id_tienda}'")
     return resultado

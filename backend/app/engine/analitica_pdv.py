@@ -229,3 +229,97 @@ def simular_reduccion_recargos(db: Session, id_tienda: str, porcentaje_reduccion
         "ahorro_acumulado_cop": float(ahorro_total),
         "periodos": detalle,
     }
+
+def simular_escenarios_turnos(db: Session, id_tienda: str, anio_mes: str | None = None):
+    matriz = obtener_matriz_consolidada(db, anio_mes=anio_mes, id_tienda=id_tienda)
+    curva_data = obtener_curva_horaria(db, id_tienda=id_tienda, anio_mes=anio_mes)
+    if not matriz or not curva_data:
+        return None
+
+    t = matriz[0]
+    curva = curva_data["curva_horaria"]
+    horas_valle = [h["hora"] for h in curva if h["alerta_franja"] == "FRANJA_VALLE"]
+    horas_madrugada = [h for h in curva if 2 <= h["hora_num"] <= 5 and h["dias_observados"] > 0]
+
+    ventas = float(t["ventas_pos_cop"])
+    nomina = float(t["costo_laboral_cop"])
+    recargos = float(t["costo_recargos_cop"])
+    margen_pct = float(t["margen_ponderado_pct"])
+    pe_actual = float(t["punto_equilibrio_cop"])
+    gastos_fijos_est = max(0.0, (pe_actual * (margen_pct / 100.0)) - nomina) if margen_pct > 0 else 0.0
+    es_24h = bool(t["horario_24h"])
+
+    definiciones = [
+        {
+            "id": "conservador",
+            "nombre": "Conservador",
+            "reduccion_recargos_pct": 15.0,
+            "riesgo_operativo": "Bajo",
+            "recomendado": False,
+            "descripcion": "Ajuste puntual en franjas valle (< 5 tkt/h) manteniendo la dotación mínima actual.",
+        },
+        {
+            "id": "balanceado",
+            "nombre": "Balanceado (Recomendado)",
+            "reduccion_recargos_pct": 25.0,
+            "riesgo_operativo": "Controlado",
+            "recomendado": True,
+            "descripcion": (
+                "Reasignar dotación de madrugada (02:00–05:59) a 1–2 personas y alinear turnos a 12 tkt/h."
+                if es_24h
+                else "Alinear apertura/cierre a la curva de 12 tkt/h eliminando solapamientos en horas valle."
+            ),
+        },
+        {
+            "id": "agresivo",
+            "nombre": "Agresivo",
+            "reduccion_recargos_pct": 40.0 if es_24h else 35.0,
+            "riesgo_operativo": "Medio-Alto",
+            "recomendado": False,
+            "descripcion": (
+                "Recorte máximo de recargos nocturnos/festivos y evaluación de cierre parcial en madrugada."
+                if es_24h
+                else "Optimización máxima de extremos horarios y reconfiguración total de malla de turnos."
+            ),
+        },
+    ]
+
+    escenarios = []
+    for d in definiciones:
+        ahorro = round(recargos * (d["reduccion_recargos_pct"] / 100.0), 2)
+        nomina_proy = round(max(0.0, nomina - ahorro), 2)
+        pct_laboral_proy = round((nomina_proy / ventas) * 100.0, 2) if ventas > 0 else 0.0
+        pe_proy = round((nomina_proy + gastos_fijos_est) / (margen_pct / 100.0), 2) if margen_pct > 0 else 0.0
+
+        escenarios.append({
+            "id": d["id"],
+            "nombre": d["nombre"],
+            "recomendado": d["recomendado"],
+            "riesgo_operativo": d["riesgo_operativo"],
+            "reduccion_recargos_pct": d["reduccion_recargos_pct"],
+            "ahorro_estimado_cop": ahorro,
+            "costo_laboral_proyectado_cop": nomina_proy,
+            "pct_costo_laboral_proyectado": pct_laboral_proy,
+            "punto_equilibrio_proyectado_cop": pe_proy,
+            "reduccion_punto_equilibrio_cop": round(pe_actual - pe_proy, 2),
+            "descripcion": d["descripcion"],
+        })
+
+    return {
+        "id_tienda": t["id_tienda"],
+        "nombre_tienda": t["nombre_tienda"],
+        "formato": t["formato"],
+        "horario_24h": es_24h,
+        "periodo": anio_mes or "Q1",
+        "linea_base": {
+            "ventas_pos_cop": ventas,
+            "costo_laboral_cop": nomina,
+            "costo_recargos_cop": recargos,
+            "pct_costo_laboral": t["pct_costo_laboral"],
+            "punto_equilibrio_cop": pe_actual,
+            "horas_valle_detectadas": len(horas_valle),
+            "franjas_valle": horas_valle,
+            "horas_madrugada_activas": len(horas_madrugada),
+        },
+        "escenarios": escenarios,
+    }
