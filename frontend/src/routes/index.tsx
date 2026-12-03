@@ -1,12 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowDownToLine, ArrowRight, CalendarDays, ChartNoAxesCombined, Check, ChevronRight, CircleDollarSign, ClipboardList, Cross, Filter, PiggyBank, ShieldCheck, Store, TrendingUp, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Selector } from "@/components/planta/filters";
 import { DemandCurve, EfficiencyMatrix } from "@/components/planta/charts";
-import { EscenariosTurnos } from "@/components/planta/escenarios";
-import { ESTADOS, badgeEstado, puntoEstado, ZONAS, calcularKpis, ciudadesDisponibles, cop, filtrarTiendas, pct, tiendasDisponibles, type Filtros, type Tienda } from "@/lib/planta";
+import { EscenariosTurnos, type EscenarioSeleccionado } from "@/components/planta/escenarios";
+import { fetchCurvaTienda, fetchTiendasMatriz } from "@/lib/api";
+import { ESTADOS, badgeEstado, puntoEstado, ZONAS, calcularKpis, ciudadesDisponibles, cop, filtrarTiendas, pct, tiendasDisponibles, TIENDAS, type PuntoCurva, type Filtros, type Tienda } from "@/lib/planta";
 import { descargarInforme } from "@/lib/informe";
 
 export const Route = createFileRoute("/")({
@@ -23,6 +24,13 @@ export const Route = createFileRoute("/")({
 
 const TODOS = { value: "Todas", label: "Todas" };
 
+const PERIODOS = [
+  { value: "Q1", label: "Q1 · Enero – Marzo" },
+  { value: "2026-01", label: "Enero 2026" },
+  { value: "2026-02", label: "Febrero 2026" },
+  { value: "2026-03", label: "Marzo 2026" },
+];
+
 
 function Kpis({ tiendas }: { tiendas: Tienda[] }) {
   const k = calcularKpis(tiendas);
@@ -35,12 +43,37 @@ function Kpis({ tiendas }: { tiendas: Tienda[] }) {
 }
 
 function Index() {
+  
+  const [periodo, setPeriodo] = useState("Q1");
+  const [baseTiendas, setBaseTiendas] = useState<Tienda[]>(TIENDAS);
+  const [fuenteDatos, setFuenteDatos] = useState<"PostgreSQL" | "Respaldo local">("Respaldo local");
+  const [curvaReal, setCurvaReal] = useState<PuntoCurva[] | undefined>(undefined);
+  const [presupuestoCurva, setPresupuestoCurva] = useState<number | undefined>(undefined);
+  
   const [filtros, setFiltros] = useState<Filtros>({ zona: "Todas", ciudad: "Todas", tienda: "Todas" });
   const [tab, setTab] = useState("general");
   const [curvaId, setCurvaId] = useState("905");
   const [estado, setEstado] = useState("Todas");
   const [detalle, setDetalle] = useState<Tienda | null>(null);
   const [descargado, setDescargado] = useState(false);
+  const [escenarioActivo, setEscenarioActivo] = useState<EscenarioSeleccionado | null>(null);
+
+  useEffect(() => {
+    let activo = true;
+    fetchTiendasMatriz(periodo)
+      .then((datos) => {
+        if (!activo || datos.length === 0) return;
+        setBaseTiendas(datos);
+        setFuenteDatos("PostgreSQL");
+      })
+      .catch(() => {
+        if (!activo) return;
+        setBaseTiendas(TIENDAS);
+        setFuenteDatos("Respaldo local");
+      });
+    return () => { activo = false; };
+  }, [periodo]);
+
   const geograficas = filtrarTiendas(filtros);
   const tiendas = filtrarTiendas({ ...filtros, estado });
   const curvaTienda = tiendas.find((t) => t.id === curvaId) ?? tiendas[0];
@@ -48,8 +81,28 @@ function Index() {
   const criticas = tiendas.filter((t) => t.estado !== "Óptimo").length;
   const k = calcularKpis(tiendas);
 
+  useEffect(() => {
+    if (!curvaTienda) return;
+    let activo = true;
+    fetchCurvaTienda(curvaTienda.id, periodo)
+      .then((res) => {
+        if (!activo) return;
+        setCurvaReal(res.puntos);
+        setPresupuestoCurva(res.presupuesto);
+      })
+      .catch(() => {
+        if (!activo) return;
+        setCurvaReal(undefined);
+        setPresupuestoCurva(undefined);
+      });
+    return () => { activo = false; };
+  }, [curvaTienda?.id, periodo]);
+
   function exportar() {
-    descargarInforme(tiendas, { ...filtros, estado });
+    descargarInforme(
+      tiendas, { ...filtros, estado },
+      { periodo, fuente: fuenteDatos, escenario: escenarioActivo },
+    );
     setDescargado(true);
     setTimeout(() => setDescargado(false), 3500);
   }
@@ -69,6 +122,7 @@ function Index() {
 
       <div className="filter-row">
         <div className="filter-label"><Filter className="size-3.5" />Filtrar por</div>
+        <div className="filter"><label htmlFor="periodo">Periodo</label><Selector id="periodo" label="Periodo" value={periodo} onChange={setPeriodo} options={PERIODOS} className="filter-select" /></div><ChevronRight className="filter-arrow" />
         <div className="filter"><label htmlFor="zona">Zona</label><Selector id="zona" label="Zona" value={filtros.zona} onChange={(zona) => setFiltros({ zona, ciudad: "Todas", tienda: "Todas" })} options={[{ ...TODOS, label: "Todas las zonas" }, ...ZONAS.map((v) => ({ value: v, label: v }))]} className="filter-select" /></div><ChevronRight className="filter-arrow" />
         <div className="filter"><label htmlFor="ciudad">Ciudad</label><Selector id="ciudad" label="Ciudad" value={filtros.ciudad} onChange={(ciudad) => setFiltros((f) => ({ ...f, ciudad, tienda: "Todas" }))} options={[{ ...TODOS, label: "Todas las ciudades" }, ...ciudadesDisponibles(filtros.zona).map((v) => ({ value: v, label: v }))]} className="filter-select" /></div><ChevronRight className="filter-arrow" />
         <div className="filter"><label htmlFor="tienda">Tienda</label><Selector id="tienda" label="Tienda" value={filtros.tienda} onChange={(tienda) => setFiltros((f) => ({ ...f, tienda }))} options={[{ ...TODOS, label: "Todas las tiendas" }, ...tiendasDisponibles(filtros.zona, filtros.ciudad).map((t) => ({ value: t.id, label: t.nombre }))]} className="filter-select" /></div>
@@ -78,7 +132,7 @@ function Index() {
       <Kpis tiendas={tiendas} />
 
       {tab === "general" ? <div id="panel-general" role="tabpanel" aria-labelledby="tab-general"><div className="chart-grid"><EfficiencyMatrix tiendas={tiendas} onSelect={setDetalle} />{curvaTienda && <DemandCurve tienda={curvaTienda} tiendas={tiendas} onChange={setCurvaId} />}</div></div> : <div id="panel-plan" role="tabpanel" aria-labelledby="tab-plan" className="plan-summary"><div className="plan-summary-item"><ClipboardList className="size-6 text-warning-ink" /><div><strong>{criticas} tiendas prioritarias</strong><p>Intervención comercial y de dotación</p></div></div><div className="plan-summary-item savings"><PiggyBank className="size-6 text-success-ink" /><div><strong>{cop(k.ahorro)}</strong><p>Ahorro Meta sobre recargos</p></div></div></div>}
-      {curvaTienda && <EscenariosTurnos idTienda={curvaTienda.id} />}
+      {curvaTienda && <EscenariosTurnos idTienda={curvaTienda.id} anioMes={periodo} onSelectEscenario={setEscenarioActivo} />}
       
       <section className="management" aria-label="Gestión de tiendas y plan de acción">
         <div className="management-header"><div><h2 className="management-title">Gestión de tiendas y plan de acción<span>{tiendas.length}</span></h2><p className="management-description">Seguimiento de indicadores y recomendaciones por punto de venta.</p></div><Selector label="Filtrar estado de tiendas" value={estado} onChange={setEstado} options={[{ ...TODOS, label: "Todos los estados" }, ...ESTADOS.map((value) => ({ value, label: value }))]} className="chart-select state-select" /></div>
