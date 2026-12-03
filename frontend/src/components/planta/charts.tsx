@@ -1,15 +1,43 @@
 import { ChartNoAxesCombined, Clock3, CircleAlert, TriangleAlert, Info } from "lucide-react";
-import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, type TooltipProps } from "recharts";
+import {
+  Area,
+  Bar,
+  CartesianGrid,
+  Cell,
+  ComposedChart,
+  LabelList,
+  Line,
+  ReferenceArea,
+  ReferenceLine,
+  ResponsiveContainer,
+  Scatter,
+  ScatterChart,
+  Tooltip,
+  XAxis,
+  YAxis,
+  type TooltipProps,
+} from "recharts";
 import { Button } from "@/components/ui/button";
 import { Selector } from "./filters";
-import { META_COSTO, MARGEN_SALUDABLE, badgeEstado, cop, curvaHoraria, pct, type PuntoCurva, type Tienda } from "@/lib/planta";
+import {
+  META_COSTO,
+  MARGEN_SALUDABLE,
+  badgeEstado,
+  cop,
+  curvaHoraria,
+  pct,
+  type PuntoCurva,
+  type Tienda,
+} from "@/lib/planta";
 
 function StoreTooltip({ active, payload }: TooltipProps<number, string>) {
   const t = payload?.[0]?.payload as Tienda | undefined;
   if (!active || !t) return null;
   return (
     <div className="chart-tooltip">
-      <strong>{t.nombre} · {t.ciudad}</strong>
+      <strong>
+        {t.nombre} · {t.ciudad}
+      </strong>
       <p>{t.zona}</p>
       <p>Margen ponderado: {pct(t.margenPct)}</p>
       <p>Costo laboral: {pct(t.costoLaboralPct, 2)}</p>
@@ -35,53 +63,165 @@ export function EfficiencyMatrix({ tiendas, onSelect }: { tiendas: Tienda[]; onS
     <section className="chart-panel" aria-label="Matriz estratégica de eficiencia">
       <div className="panel-header">
         <div>
-          <h2 className="panel-title"><ChartNoAxesCombined />Matriz estratégica de eficiencia</h2>
+          <h2 className="panel-title">
+            <ChartNoAxesCombined />
+            Matriz estratégica de eficiencia
+          </h2>
           <p className="panel-subtitle">Margen de contribución vs. costo laboral · Análisis 2×2</p>
         </div>
-        <Button variant="ghost" size="icon" aria-label="Metas de la matriz" title="Costo laboral objetivo ≤ 12% · Margen saludable ≥ 22%" className="size-6 text-muted-foreground"><Info className="size-3.5" /></Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Metas de la matriz"
+          title="Costo laboral objetivo ≤ 12% · Margen saludable ≥ 22%"
+          className="size-6 text-muted-foreground"
+        >
+          <Info className="size-3.5" />
+        </Button>
       </div>
       <div className="chart-body matrix-body">
         <ResponsiveContainer width="100%" height="100%">
           <ScatterChart margin={{ top: 16, right: 24, bottom: 26, left: 14 }} accessibilityLayer>
             <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" />
-            <XAxis type="number" dataKey="margenPct" name="Margen" unit="%" domain={[10, 36]} ticks={[10, 15, 20, 25, 30, 35]} axisLine={false} tickLine={false} tickMargin={9} label={{ value: "Margen de contribución (%)", position: "bottom", offset: 10 }} />
-            <YAxis type="number" dataKey="costoLaboralPct" name="Costo laboral" unit="%" domain={[0, 18]} ticks={[0, 4, 8, 12, 16]} width={43} axisLine={false} tickLine={false} tickMargin={8} label={{ value: "Costo laboral (%)", angle: -90, position: "insideLeft", offset: -6 }} />
-            <ReferenceArea x1={10} x2={22} y1={0} y2={12} fill="var(--danger-soft)" fillOpacity={0.65} label={{ value: "Riesgo Comercial", position: "insideBottomLeft", fill: "var(--destructive)", fontSize: 9 }} />
+            <XAxis
+              type="number"
+              dataKey="margenPct"
+              name="Margen"
+              unit="%"
+              domain={[10, 36]}
+              ticks={[10, 15, 20, 25, 30, 35]}
+              axisLine={false}
+              tickLine={false}
+              tickMargin={9}
+              label={{ value: "Margen de contribución (%)", position: "bottom", offset: 10 }}
+            />
+            <YAxis
+              type="number"
+              dataKey="costoLaboralPct"
+              name="Costo laboral"
+              unit="%"
+              domain={[0, 18]}
+              ticks={[0, 4, 8, 12, 16]}
+              width={43}
+              axisLine={false}
+              tickLine={false}
+              tickMargin={8}
+              label={{ value: "Costo laboral (%)", angle: -90, position: "insideLeft", offset: -6 }}
+            />
+            <ReferenceArea
+              x1={10}
+              x2={22}
+              y1={0}
+              y2={12}
+              fill="var(--danger-soft)"
+              fillOpacity={0.65}
+              label={{ value: "Riesgo Comercial", position: "insideBottomLeft", fill: "var(--destructive)", fontSize: 9 }}
+            />
             <ReferenceArea x1={22} x2={36} y1={0} y2={12} fill="var(--success-soft)" fillOpacity={0.6} />
-            <ReferenceLine y={META_COSTO} stroke="var(--warning)" strokeDasharray="5 4" label={{ value: "Meta costo: 12%", position: "insideTopRight", fill: "var(--warning-ink)", fontSize: 9 }} />
-            <ReferenceLine x={MARGEN_SALUDABLE} stroke="var(--primary)" strokeOpacity={0.5} strokeDasharray="5 4" label={{ value: "Margen saludable: 22%", position: "insideTopRight", fill: "var(--primary)", fontSize: 9 }} />
+            <ReferenceLine
+              y={META_COSTO}
+              stroke="var(--warning)"
+              strokeDasharray="5 4"
+              label={{ value: "Meta costo: 12%", position: "insideTopRight", fill: "var(--warning-ink)", fontSize: 9 }}
+            />
+            <ReferenceLine
+              x={MARGEN_SALUDABLE}
+              stroke="var(--primary)"
+              strokeOpacity={0.5}
+              strokeDasharray="5 4"
+              label={{ value: "Margen saludable: 22%", position: "insideTopRight", fill: "var(--primary)", fontSize: 9 }}
+            />
             <Tooltip content={<StoreTooltip />} cursor={{ strokeDasharray: "3 3" }} />
-            <Scatter name="Tiendas" data={tiendas} onClick={(point: { payload?: Tienda }) => { if (point.payload) onSelect(point.payload); }} cursor="pointer" isAnimationActive={false}>
+            <Scatter
+              name="Tiendas"
+              data={tiendas}
+              onClick={(point: { payload?: Tienda }) => {
+                if (point.payload) onSelect(point.payload);
+              }}
+              cursor="pointer"
+              isAnimationActive={false}
+            >
               {tiendas.map((t) => (
-                <Cell key={t.id} fill={t.estado === "Crítico" ? "var(--destructive)" : t.estado === "Optimizable Malla" ? "var(--warning)" : "var(--success)"} stroke="var(--card)" strokeWidth={2} />
+                <Cell
+                  key={t.id}
+                  fill={
+                    t.estado === "Crítico"
+                      ? "var(--destructive)"
+                      : t.estado === "Optimizable Malla"
+                        ? "var(--warning)"
+                        : "var(--success)"
+                  }
+                  stroke="var(--card)"
+                  strokeWidth={2}
+                />
               ))}
-              <LabelList dataKey="nombre" content={(props) => {
-                const { x, y, width, value } = props;
-                const id = String(value).split("·")[0]?.trim() ?? "";
-                const off = OFFSET_ETIQUETA[id] ?? { dx: 0, dy: -12 };
-                return <text x={Number(x) + Number(width ?? 0) / 2 + off.dx} y={Number(y) + off.dy} fill="var(--foreground)" stroke="none" textAnchor="middle" fontSize={10} fontWeight={600}>{value}</text>;
-              }} />
+              <LabelList
+                dataKey="nombre"
+                content={(props) => {
+                  const { x, y, width, value } = props;
+                  const id = String(value).split("·")[0]?.trim() ?? "";
+                  const off = OFFSET_ETIQUETA[id] ?? { dx: 0, dy: -12 };
+                  return (
+                    <text
+                      x={Number(x) + Number(width ?? 0) / 2 + off.dx}
+                      y={Number(y) + off.dy}
+                      fill="var(--foreground)"
+                      stroke="none"
+                      textAnchor="middle"
+                      fontSize={10}
+                      fontWeight={600}
+                    >
+                      {value}
+                    </text>
+                  );
+                }}
+              />
             </Scatter>
           </ScatterChart>
         </ResponsiveContainer>
       </div>
       <div className="chart-legend">
-        <span className="legend-item"><i className="legend-dot" />Óptimo</span>
-        <span className="legend-item"><i className="legend-dot danger" />Riesgo Comercial</span>
-        <span className="legend-item"><i className="legend-dot warning" />Optimizable Malla</span>
+        <span className="legend-item">
+          <i className="legend-dot" />
+          Óptimo
+        </span>
+        <span className="legend-item">
+          <i className="legend-dot danger" />
+          Riesgo Comercial
+        </span>
+        <span className="legend-item">
+          <i className="legend-dot warning" />
+          Optimizable Malla
+        </span>
       </div>
       {(criticas.length > 0 || optimizables.length > 0) && (
         <div className="matrix-insights">
           {criticas.slice(0, 1).map((t) => (
             <div key={t.id} className="matrix-insight">
               <CircleAlert className="text-destructive" />
-              <div><strong>{t.nombre} · {t.ciudad}</strong><p><span className="badge badge-danger">Riesgo Comercial</span></p><p>Margen {pct(t.margenPct)} · Por debajo del objetivo</p></div>
+              <div>
+                <strong>
+                  {t.nombre} · {t.ciudad}
+                </strong>
+                <p>
+                  <span className="badge badge-danger">Riesgo Comercial</span>
+                </p>
+                <p>Margen {pct(t.margenPct)} · Por debajo del objetivo</p>
+              </div>
             </div>
           ))}
           {optimizables.slice(0, 1).map((t) => (
             <div key={t.id} className="matrix-insight">
               <Clock3 className="text-warning-ink" />
-              <div><strong>{t.nombre} · {t.ciudad}</strong><p><span className="badge badge-warning">Optimizable Malla</span></p><p>Revisar dotación en horas de baja demanda</p></div>
+              <div>
+                <strong>
+                  {t.nombre} · {t.ciudad}
+                </strong>
+                <p>
+                  <span className="badge badge-warning">Optimizable Malla</span>
+                </p>
+                <p>Revisar dotación en horas de baja demanda</p>
+              </div>
             </div>
           ))}
         </div>
@@ -90,14 +230,33 @@ export function EfficiencyMatrix({ tiendas, onSelect }: { tiendas: Tienda[]; onS
   );
 }
 
-function HourTooltip({ active, payload, label }: TooltipProps<number, string>) {
-  if (!active || !payload?.length) return null;
-  const raw = payload[0]?.payload as PuntoCurva | undefined;
+interface PuntoCurvaExtendido extends PuntoCurva {
+  horaLabel: string;
+  personasNecesarias: number;
+  personasReales: number;
+  facturaPromedio: number;
+  ventaProm: number;
+  franjaSugerida: number;
+  enFranjaSugerida: boolean;
+}
+
+function formatoMiles(valor: unknown) {
+  const num = Number(valor);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  return `${Math.round(num / 1000)} mil`;
+}
+
+function DemandTooltip({ active, payload }: TooltipProps<number, string>) {
+  const p = payload?.[0]?.payload as PuntoCurvaExtendido | undefined;
+  if (!active || !p) return null;
   return (
     <div className="chart-tooltip">
-      <strong>Franja {label}</strong>
-      {payload.map((p) => <p key={p.dataKey}>{p.name}: <b>{p.value}</b></p>)}
-      {raw?.ventasProm !== undefined && <p>Venta prom. hora: <b>{cop(raw.ventasProm)}</b></p>}
+      <strong>Hora {p.hora}</strong>
+      <p>Venta promedio: {cop(p.ventaProm)}</p>
+      <p>Factura promedio (tickets): {p.facturaPromedio}</p>
+      <p>Personas necesarias: {p.personasNecesarias}</p>
+      <p>Personas reales horarias: {p.personasReales}</p>
+      <p>Franja sugerida: {p.enFranjaSugerida ? "Activa" : "Fuera de umbral"}</p>
     </div>
   );
 }
@@ -115,50 +274,205 @@ export function DemandCurve({
   curvaReal?: PuntoCurva[] | null;
   presupuesto?: number | null;
 }) {
-  const data = curvaReal ?? curvaHoraria(tienda);
-  const franjasValle = data.filter((p) => p.alerta === "FRANJA_VALLE").map((p) => p.hora);
-  const maxOptimos = Math.max(6, ...data.map((d) => d.optimos + 2));
+  const baseData = curvaReal ?? curvaHoraria(tienda);
+  const franjasValle = baseData.filter((p) => p.alerta === "FRANJA_VALLE").map((p) => p.hora);
+
+  // Ticket promedio estimado de respaldo mientras se integra venta horaria directa en Fase 4
+  const ticketMedioEstimado = 28000;
+
+  const maxIzquierdo = Math.max(
+    10,
+    Math.ceil(Math.max(...baseData.map((p) => Math.max(p.tickets, p.optimos + 2))) / 10) * 10,
+  );
+
+  const data: PuntoCurvaExtendido[] = baseData.map((p) => {
+    const ext = p as PuntoCurva & {
+      ventas?: number;
+      personasReales?: number;
+      franjaSugerida?: number;
+    };
+    const ventaProm = ext.ventas ?? p.ventasProm ?? Math.round(p.tickets * ticketMedioEstimado);
+    const personasNecesarias = p.optimos;
+    const personasReales =
+      ext.personasReales ?? (p.alerta === "FRANJA_VALLE" ? Math.max(1, p.optimos + 1) : p.optimos);
+    const enFranjaSugerida =
+      ext.franjaSugerida !== undefined ? ext.franjaSugerida > 0 : p.alerta !== "FRANJA_VALLE" && p.optimos > 0;
+
+    return {
+      ...p,
+      horaLabel: p.hora.replace("h", "").replace(/^0(?=\d)/, ""),
+      personasNecesarias,
+      personasReales,
+      facturaPromedio: p.tickets,
+      ventaProm,
+      franjaSugerida: enFranjaSugerida ? maxIzquierdo : 0,
+      enFranjaSugerida,
+    };
+  });
+
+  const maxVentas = Math.max(
+    50000,
+    Math.ceil(Math.max(...data.map((d) => d.ventaProm)) / 25000) * 25000,
+  );
 
   return (
     <section className="chart-panel" aria-label="Curva de demanda y dotación horaria">
       <div className="panel-header">
         <div>
-          <h2 className="panel-title"><Clock3 />Demanda y dotación horaria</h2>
+          <h2 className="panel-title">
+            <Clock3 />
+            Demanda y dotación horaria
+          </h2>
           <p className="panel-subtitle">
             {tienda.ciudad} · {tienda.horario24h ? "Formato 24H" : `Formato ${tienda.formato ?? "Diurno"}`}
             {presupuesto ? ` · Planta ppto: ${presupuesto} pers.` : ""}
             {curvaReal ? " · Base POS auditada" : " · Respaldo local"}
           </p>
         </div>
-        <Selector label="Tienda de la curva horaria" value={tienda.id} onChange={onChange} options={tiendas.map((t) => ({ value: t.id, label: t.nombre }))} className="chart-select" />
+        <Selector
+          label="Tienda de la curva horaria"
+          value={tienda.id}
+          onChange={onChange}
+          options={tiendas.map((t) => ({ value: t.id, label: t.nombre }))}
+          className="chart-select"
+        />
       </div>
+
+      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block h-2.5 w-4 rounded-xs bg-[#2e6b34]" />
+          Personas Necesarias
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block h-2.5 w-4 rounded-xs bg-[#009999]" />
+          Personas Reales Horarias
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block h-0.5 w-4 bg-[#ef4444]" />
+          Vta Prom
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block h-2.5 w-4 border border-[#4b5563] bg-slate-300/60" />
+          Franja Horario Sugerido
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block h-0.5 w-4 bg-[#388e3c]" />
+          Factura Promedio
+        </span>
+      </div>
+
       <div className="chart-body">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={data} margin={{ top: 19, right: 3, bottom: 13, left: 0 }} accessibilityLayer>
+          <ComposedChart data={data} margin={{ top: 22, right: 12, bottom: 10, left: 0 }} accessibilityLayer>
+            <defs>
+              <linearGradient id="ventaGradiente" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#ef4444" stopOpacity={0.18} />
+                <stop offset="95%" stopColor="#ef4444" stopOpacity={0.01} />
+              </linearGradient>
+            </defs>
             <CartesianGrid stroke="var(--chart-grid)" vertical={false} strokeDasharray="3 3" />
-            <XAxis dataKey="hora" tickLine={false} axisLine={false} tickMargin={10} interval={2} />
-            <YAxis yAxisId="tickets" axisLine={false} tickLine={false} width={40} tickMargin={7} label={{ value: "Tickets", position: "top", offset: 9 }} />
-            <YAxis yAxisId="people" orientation="right" domain={[0, maxOptimos]} axisLine={false} tickLine={false} width={34} tickMargin={8} label={{ value: "Personas", position: "insideTopRight", offset: -13 }} />
-            {tienda.horario24h && <ReferenceArea yAxisId="tickets" x1="02h" x2="05h" fill="var(--warning)" fillOpacity={0.11} />}
-            <Tooltip content={<HourTooltip />} cursor={{ fill: "var(--accent)" }} />
-            <Bar yAxisId="tickets" dataKey="tickets" name="Tickets prom." barSize={11} radius={[3, 3, 0, 0]} fill="var(--chart-bar)" isAnimationActive={false}>
-              {data.map((p) => <Cell key={p.hora} fill={p.alerta === "FRANJA_VALLE" ? "var(--warning)" : "var(--chart-bar)"} />)}
-            </Bar>
-            <Line yAxisId="people" type="monotone" dataKey="optimos" name="Personas necesarias (IA)" stroke="var(--primary)" strokeWidth={2.3} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
+            <XAxis dataKey="horaLabel" tickLine={false} axisLine={{ stroke: "#cbd5e1" }} tickMargin={8} />
+            <YAxis
+              yAxisId="left"
+              domain={[0, maxIzquierdo]}
+              axisLine={{ stroke: "#cbd5e1" }}
+              tickLine={false}
+              width={36}
+            />
+            <YAxis
+              yAxisId="right"
+              orientation="right"
+              domain={[0, maxVentas]}
+              axisLine={false}
+              tickLine={false}
+              width={56}
+              tickFormatter={(v: number) => (v === 0 ? "0" : `${Math.round(v / 1000)} mil`)}
+            />
+            <Tooltip content={<DemandTooltip />} cursor={{ fill: "rgba(15, 23, 42, 0.04)" }} />
+
+            {/* Área gris: Franja de horario sugerido */}
+            <Area
+              yAxisId="left"
+              type="linear"
+              dataKey="franjaSugerida"
+              name="Franja Horario Sugerido"
+              stroke="#4b5563"
+              strokeWidth={1.5}
+              fill="#94a3b8"
+              fillOpacity={0.22}
+              isAnimationActive={false}
+            />
+
+            {/* Barras: Personas Necesarias (verde oscuro) y Personas Reales (verde agua) */}
+            <Bar
+              yAxisId="left"
+              dataKey="personasNecesarias"
+              name="Personas Necesarias"
+              fill="#2e6b34"
+              barSize={8}
+              radius={[2, 2, 0, 0]}
+              isAnimationActive={false}
+            />
+            <Bar
+              yAxisId="left"
+              dataKey="personasReales"
+              name="Personas Reales Horarias"
+              fill="#009999"
+              barSize={8}
+              radius={[2, 2, 0, 0]}
+              isAnimationActive={false}
+            />
+
+            {/* Línea verde: Factura Promedio (tickets) */}
+            <Line
+              yAxisId="left"
+              type="monotone"
+              dataKey="facturaPromedio"
+              name="Factura Promedio"
+              stroke="#388e3c"
+              strokeWidth={1.8}
+              dot={{ r: 3, fill: "#388e3c" }}
+              activeDot={{ r: 5 }}
+              isAnimationActive={false}
+            />
+
+            {/* Línea roja con área suave: Vta Prom */}
+            <Area
+              yAxisId="right"
+              type="monotone"
+              dataKey="ventaProm"
+              name="Vta Prom"
+              stroke="#ef4444"
+              strokeWidth={2}
+              fill="url(#ventaGradiente)"
+              dot={{ r: 3.5, fill: "#ef4444" }}
+              activeDot={{ r: 5 }}
+              isAnimationActive={false}
+            >
+              <LabelList
+                dataKey="ventaProm"
+                position="top"
+                offset={8}
+                formatter={formatoMiles}
+                style={{ fill: "#ef4444", fontSize: 10, fontWeight: 600 }}
+              />
+            </Area>
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <div className="chart-legend">
-        <span className="legend-item"><i className="legend-bar" />Tickets promedio/hora</span>
-        <span className="legend-item"><i className="legend-line" />Dotación sugerida (12 tkt/h)</span>
-        <span className="legend-item"><i className="legend-dot warning" />Franja valle (&lt; 5 tkt/h)</span>
-      </div>
+
       {franjasValle.length > 0 ? (
         <div className="critical-alert">
           <TriangleAlert />
           <div>
-            <strong>Oportunidad en franjas valle ({franjasValle.slice(0, 5).join(", ")}{franjasValle.length > 5 ? "…" : ""})</strong>
-            <p>Demanda inferior a 5 tickets/hora en POS real. <b>Insumo para recortar extremo horario o ajustar turnos sugeridos.</b></p>
+            <strong>
+              Oportunidad en franjas valle ({franjasValle.slice(0, 5).join(", ")}
+              {franjasValle.length > 5 ? "…" : ""})
+            </strong>
+            <p>
+              Demanda inferior al umbral mínimo en POS real.{" "}
+              <b>Insumo para recortar extremo horario o ajustar turnos sugeridos.</b>
+            </p>
           </div>
         </div>
       ) : (
@@ -166,7 +480,7 @@ export function DemandCurve({
           <Clock3 />
           <div>
             <strong>Operación equilibrada en todas las franjas activas</strong>
-            <p>Todas las horas abiertas superan el umbral mínimo de productividad (≥ 5 tickets/hora).</p>
+            <p>Todas las horas abiertas superan el umbral mínimo de productividad.</p>
           </div>
         </div>
       )}
