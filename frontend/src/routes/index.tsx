@@ -389,7 +389,7 @@ function Index() {
 
           {tab === "general" ? (
             <div id="panel-general" role="tabpanel" aria-labelledby="tab-general">
-              <div className="chart-grid">
+              <div className="chart-grid" style={{ gridTemplateColumns: "1fr" }}>
                 <EfficiencyMatrix tiendas={tiendas} onSelect={setDetalle} />
                 {curvaTienda && (
                   <DemandCurve

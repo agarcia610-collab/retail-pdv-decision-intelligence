@@ -79,7 +79,7 @@ export function EfficiencyMatrix({ tiendas, onSelect }: { tiendas: Tienda[]; onS
           <Info className="size-3.5" />
         </Button>
       </div>
-      <div className="chart-body matrix-body">
+      <div className="chart-body matrix-body" style={{ height: "380px" }}>
         <ResponsiveContainer width="100%" height="100%">
           <ScatterChart margin={{ top: 16, right: 24, bottom: 26, left: 14 }} accessibilityLayer>
             <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" />
@@ -338,30 +338,30 @@ export function DemandCurve({
         />
       </div>
 
-      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-2.5 w-4 rounded-xs bg-[#2e6b34]" />
-          Personas Necesarias
+      <div className="mb-3 ml-9 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[10.5px] leading-none text-slate-500">
+        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+          <span className="inline-block h-2 w-2.5 rounded-[2px] bg-[#2e6b34]" />
+          Personas necesarias
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-2.5 w-4 rounded-xs bg-[#009999]" />
-          Personas Reales Horarias
+        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+          <span className="inline-block h-2 w-2.5 rounded-[2px] bg-[#009999]" />
+          Personas reales horarias
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-0.5 w-4 bg-[#ef4444]" />
-          Vta Prom
+        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+          <span className="inline-block h-0.5 w-2.5 rounded-full bg-[#ef4444]" />
+          Vta - Prom
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-2.5 w-4 border border-[#4b5563] bg-slate-300/60" />
-          Franja Horario Sugerido
+        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+          <span className="inline-block h-2 w-2.5 rounded-[2px] border border-[#4b5563] bg-slate-300/60" />
+          Franja horario sugerido
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-0.5 w-4 bg-[#388e3c]" />
-          Factura Promedio
+        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+          <span className="inline-block h-0.5 w-2.5 rounded-full bg-[#388e3c]" />
+          Factura promedio
         </span>
       </div>
 
-      <div className="chart-body">
+      <div className="chart-body" style={{ height: "420px" }}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 22, right: 12, bottom: 10, left: 0 }} accessibilityLayer>
             <defs>
@@ -409,19 +409,41 @@ export function DemandCurve({
               dataKey="personasNecesarias"
               name="Personas Necesarias"
               fill="#2e6b34"
-              barSize={8}
+              barSize={9}
               radius={[2, 2, 0, 0]}
               isAnimationActive={false}
-            />
+            >
+              <LabelList
+                dataKey="personasNecesarias"
+                position="top"
+                offset={4}
+                formatter={(v: unknown) => {
+                  const n = Math.round(Number(v));
+                  return Number.isFinite(n) && n > 0 ? String(n) : "";
+                }}
+                style={{ fill: "#2e6b34", fontSize: 10, fontWeight: 700 }}
+              />
+            </Bar>
             <Bar
               yAxisId="left"
               dataKey="personasReales"
               name="Personas Reales Horarias"
               fill="#009999"
-              barSize={8}
+              barSize={9}
               radius={[2, 2, 0, 0]}
               isAnimationActive={false}
-            />
+            >
+              <LabelList
+                dataKey="personasReales"
+                position="top"
+                offset={4}
+                formatter={(v: unknown) => {
+                  const n = Math.round(Number(v));
+                  return Number.isFinite(n) && n > 0 ? String(n) : "";
+                }}
+                style={{ fill: "#009999", fontSize: 10, fontWeight: 700 }}
+              />
+            </Bar>
 
             {/* Línea verde: Factura Promedio (tickets) */}
             <Line
@@ -434,7 +456,18 @@ export function DemandCurve({
               dot={{ r: 3, fill: "#388e3c" }}
               activeDot={{ r: 5 }}
               isAnimationActive={false}
-            />
+            >
+              <LabelList
+                dataKey="facturaPromedio"
+                position="top"
+                offset={7}
+                formatter={(v: unknown) => {
+                  const n = Math.round(Number(v));
+                  return Number.isFinite(n) && n > 0 ? String(n) : "";
+                }}
+                style={{ fill: "#2e6b34", fontSize: 10, fontWeight: 700 }}
+              />
+            </Line>
 
             {/* Línea roja con área suave: Vta Prom */}
             <Area
