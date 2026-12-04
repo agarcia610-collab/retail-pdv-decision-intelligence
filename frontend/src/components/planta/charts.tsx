@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import { ChartNoAxesCombined, Clock3, CircleAlert, TriangleAlert, Info } from "lucide-react";
 import {
   Area,
@@ -55,9 +56,78 @@ const OFFSET_ETIQUETA: Record<string, { dx: number; dy: number }> = {
   "905": { dx: -24, dy: 18 },
 };
 
+export type EstadoMatriz = Tienda["estado"];
+
+export function seleccionarTopMatriz(tiendas: Tienda[], limite = 5) {
+  const optimos = tiendas
+    .filter((t) => t.estado === "Óptimo")
+    .sort((a, b) => (b.margenPct - b.costoLaboralPct) - (a.margenPct - a.costoLaboralPct) || b.margenPct - a.margenPct);
+
+  const optimizables = tiendas
+    .filter((t) => t.estado === "Optimizable Malla")
+    .sort((a, b) => b.costoLaboralPct - a.costoLaboralPct || a.margenPct - b.margenPct);
+
+  const criticos = tiendas
+    .filter((t) => t.estado === "Crítico")
+    .sort((a, b) => a.margenPct - b.margenPct || b.costoLaboralPct - a.costoLaboralPct);
+
+  const topOptimos = optimos.slice(0, limite);
+  const topOptimizables = optimizables.slice(0, limite);
+  const topCriticos = criticos.slice(0, limite);
+
+  // Orden de capas: Óptimo al fondo, Optimizable en medio, Crítico encima
+  const visibles = [...topOptimos, ...topOptimizables, ...topCriticos];
+
+  return {
+    visibles,
+    totales: {
+      optimo: optimos.length,
+      optimizable: optimizables.length,
+      critico: criticos.length,
+      total: tiendas.length,
+    },
+    mostrados: {
+      optimo: topOptimos.length,
+      optimizable: topOptimizables.length,
+      critico: topCriticos.length,
+      total: visibles.length,
+    },
+  };
+}
+
 export function EfficiencyMatrix({ tiendas, onSelect }: { tiendas: Tienda[]; onSelect: (t: Tienda) => void }) {
+  const [verTodas, setVerTodas] = useState(false);
+  const [activos, setActivos] = useState<Record<EstadoMatriz, boolean>>({
+    Óptimo: true,
+    Crítico: true,
+    "Optimizable Malla": true,
+  });
+
+  const resumen = useMemo(() => seleccionarTopMatriz(tiendas, 5), [tiendas]);
+  const hayRecorte = resumen.totales.total > resumen.mostrados.total;
+
+  const basePuntos = useMemo(() => {
+    if (!verTodas) return resumen.visibles;
+    return [
+      ...tiendas.filter((t) => t.estado === "Óptimo"),
+      ...tiendas.filter((t) => t.estado === "Optimizable Malla"),
+      ...tiendas.filter((t) => t.estado === "Crítico"),
+    ];
+  }, [tiendas, resumen.visibles, verTodas]);
+
+  const puntosFiltrados = useMemo(
+    () => basePuntos.filter((t) => activos[t.estado]),
+    [basePuntos, activos],
+  );
+
   const criticas = tiendas.filter((t) => t.estado === "Crítico");
   const optimizables = tiendas.filter((t) => t.estado === "Optimizable Malla");
+
+  const toggleEstado = (estado: EstadoMatriz) => {
+    setActivos((prev) => ({ ...prev, [estado]: !prev[estado] }));
+  };
+
+  const mostrarEtiquetas = puntosFiltrados.length <= 15;
 
   return (
     <section className="chart-panel" aria-label="Matriz estratégica de eficiencia">
@@ -67,17 +137,42 @@ export function EfficiencyMatrix({ tiendas, onSelect }: { tiendas: Tienda[]; onS
             <ChartNoAxesCombined />
             Matriz estratégica de eficiencia
           </h2>
-          <p className="panel-subtitle">Margen de contribución vs. costo laboral · Análisis 2×2</p>
+          <p className="panel-subtitle">
+            Margen de contribución vs. costo laboral ·{" "}
+            {hayRecorte && !verTodas
+              ? `Top 5 por estado (${resumen.mostrados.total} de ${resumen.totales.total} tiendas)`
+              : `${resumen.totales.total} tiendas en vista`}
+          </p>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Metas de la matriz"
-          title="Costo laboral objetivo ≤ 12% · Margen saludable ≥ 22%"
-          className="size-6 text-muted-foreground"
-        >
-          <Info className="size-3.5" />
-        </Button>
+        <div className="flex items-center gap-1.5">
+          {hayRecorte && (
+            <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setVerTodas(false)}
+                className={`rounded px-2 py-0.5 font-medium transition-colors ${!verTodas ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
+              >
+                Top 5
+              </button>
+              <button
+                type="button"
+                onClick={() => setVerTodas(true)}
+                className={`rounded px-2 py-0.5 font-medium transition-colors ${verTodas ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
+              >
+                Todas ({resumen.totales.total})
+              </button>
+            </div>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Metas de la matriz"
+            title="Costo laboral objetivo ≤ 12% · Margen saludable ≥ 22%"
+            className="size-6 text-muted-foreground"
+          >
+            <Info className="size-3.5" />
+          </Button>
+        </div>
       </div>
       <div className="chart-body matrix-body" style={{ height: "380px" }}>
         <ResponsiveContainer width="100%" height="100%">
@@ -134,14 +229,14 @@ export function EfficiencyMatrix({ tiendas, onSelect }: { tiendas: Tienda[]; onS
             <Tooltip content={<StoreTooltip />} cursor={{ strokeDasharray: "3 3" }} />
             <Scatter
               name="Tiendas"
-              data={tiendas}
+              data={puntosFiltrados}
               onClick={(point: { payload?: Tienda }) => {
                 if (point.payload) onSelect(point.payload);
               }}
               cursor="pointer"
               isAnimationActive={false}
             >
-              {tiendas.map((t) => (
+              {puntosFiltrados.map((t) => (
                 <Cell
                   key={t.id}
                   fill={
@@ -151,48 +246,66 @@ export function EfficiencyMatrix({ tiendas, onSelect }: { tiendas: Tienda[]; onS
                         ? "var(--warning)"
                         : "var(--success)"
                   }
+                  fillOpacity={0.85}
                   stroke="var(--card)"
                   strokeWidth={2}
                 />
               ))}
-              <LabelList
-                dataKey="nombre"
-                content={(props) => {
-                  const { x, y, width, value } = props;
-                  const id = String(value).split("·")[0]?.trim() ?? "";
-                  const off = OFFSET_ETIQUETA[id] ?? { dx: 0, dy: -12 };
-                  return (
-                    <text
-                      x={Number(x) + Number(width ?? 0) / 2 + off.dx}
-                      y={Number(y) + off.dy}
-                      fill="var(--foreground)"
-                      stroke="none"
-                      textAnchor="middle"
-                      fontSize={10}
-                      fontWeight={600}
-                    >
-                      {value}
-                    </text>
-                  );
-                }}
-              />
+              {mostrarEtiquetas && (
+                <LabelList
+                  dataKey="nombre"
+                  content={(props) => {
+                    const { x, y, width, value } = props;
+                    const id = String(value).split("·")[0]?.trim() ?? String(value);
+                    const off = OFFSET_ETIQUETA[id] ?? { dx: 0, dy: -11 };
+                    return (
+                      <text
+                        x={Number(x) + Number(width ?? 0) / 2 + off.dx}
+                        y={Number(y) + off.dy}
+                        fill="var(--foreground)"
+                        stroke="none"
+                        textAnchor="middle"
+                        fontSize={10}
+                        fontWeight={600}
+                      >
+                        {id}
+                      </text>
+                    );
+                  }}
+                />
+              )}
             </Scatter>
           </ScatterChart>
         </ResponsiveContainer>
       </div>
-      <div className="chart-legend">
-        <span className="legend-item">
+      <div className="chart-legend" role="group" aria-label="Filtros de estado en matriz">
+        <button
+          type="button"
+          onClick={() => toggleEstado("Óptimo")}
+          className={`legend-item cursor-pointer transition-opacity ${activos["Óptimo"] ? "opacity-100" : "opacity-40 line-through"}`}
+          aria-pressed={activos["Óptimo"]}
+        >
           <i className="legend-dot" />
-          Óptimo
-        </span>
-        <span className="legend-item">
+          Óptimo ({!verTodas && hayRecorte ? `${resumen.mostrados.optimo} de ${resumen.totales.optimo}` : resumen.totales.optimo})
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleEstado("Crítico")}
+          className={`legend-item cursor-pointer transition-opacity ${activos["Crítico"] ? "opacity-100" : "opacity-40 line-through"}`}
+          aria-pressed={activos["Crítico"]}
+        >
           <i className="legend-dot danger" />
-          Riesgo Comercial
-        </span>
-        <span className="legend-item">
+          Riesgo Comercial ({!verTodas && hayRecorte ? `${resumen.mostrados.critico} de ${resumen.totales.critico}` : resumen.totales.critico})
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleEstado("Optimizable Malla")}
+          className={`legend-item cursor-pointer transition-opacity ${activos["Optimizable Malla"] ? "opacity-100" : "opacity-40 line-through"}`}
+          aria-pressed={activos["Optimizable Malla"]}
+        >
           <i className="legend-dot warning" />
-          Optimizable Malla
-        </span>
+          Optimizable Malla ({!verTodas && hayRecorte ? `${resumen.mostrados.optimizable} de ${resumen.totales.optimizable}` : resumen.totales.optimizable})
+        </button>
       </div>
       {(criticas.length > 0 || optimizables.length > 0) && (
         <div className="matrix-insights">
