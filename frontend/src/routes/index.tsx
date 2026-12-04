@@ -41,7 +41,7 @@ import {
   type PuntoCurva,
   type Tienda,
 } from "@/lib/planta";
-import { descargarInforme } from "@/lib/informe";
+import { descargarInformeExcel } from "@/lib/informe";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -186,7 +186,7 @@ function Index() {
   }, [curvaTienda?.id, periodo]);
 
   function exportar() {
-    descargarInforme(
+    descargarInformeExcel(
       tiendas,
       { ...filtros, estado },
       { periodo, fuente: fuenteDatos, escenario: escenarioActivo },
@@ -549,7 +549,7 @@ function Index() {
                   variant="outline"
                   className="mt-2"
                   onClick={() => {
-                    descargarInforme(
+                    descargarInformeExcel(
                       [detalle],
                       { zona: detalle.zona, ciudad: detalle.ciudad, tienda: detalle.id },
                       { periodo, fuente: fuenteDatos },
