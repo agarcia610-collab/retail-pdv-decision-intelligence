@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import {
   calcularKpis,
   cop,
@@ -32,69 +32,46 @@ interface FilaHorariaExportable {
   alerta?: string;
 }
 
-interface EstiloCeldaExcel {
-  font?: {
-    bold?: boolean;
-    sz?: number;
-    color?: { rgb: string };
-  };
-  fill?: {
-    fgColor?: { rgb: string };
-  };
-  alignment?: {
-    horizontal?: "left" | "center" | "right";
-    vertical?: "top" | "center" | "bottom";
-    wrapText?: boolean;
-  };
-  border?: {
-    top?: { style: "thin" | "medium"; color: { rgb: string } };
-    bottom?: { style: "thin" | "medium"; color: { rgb: string } };
-    left?: { style: "thin" | "medium"; color: { rgb: string } };
-    right?: { style: "thin" | "medium"; color: { rgb: string } };
-  };
-  numFmt?: string;
-}
-
-type CeldaConEstilo = XLSX.CellObject & { s?: EstiloCeldaExcel };
-
 const TICKET_MEDIO_RESPALDO = 28000;
+const UMBRAL_TICKETS_MADRUGADA = 15;
+const UMBRAL_VENTA_MIN_FRANJA = 400_000;
+
 const FORMATO_COP = '"$ "#,##0';
 const FORMATO_ENTERO = "#,##0";
 const FORMATO_PCT_1 = "0.0%";
 const FORMATO_PCT_2 = "0.00%";
 
-const ESTILO_TITULO: EstiloCeldaExcel = {
-  font: { bold: true, sz: 13, color: { rgb: "0F172A" } },
+const BORDE_SUAVE: Partial<ExcelJS.Borders> = {
+  top: { style: "thin", color: { argb: "FFE2E8F0" } },
+  bottom: { style: "thin", color: { argb: "FFE2E8F0" } },
+  left: { style: "thin", color: { argb: "FFE2E8F0" } },
+  right: { style: "thin", color: { argb: "FFE2E8F0" } },
 };
 
-const ESTILO_ENCABEZADO_TABLA: EstiloCeldaExcel = {
-  font: { bold: true, sz: 10, color: { rgb: "FFFFFF" } },
-  fill: { fgColor: { rgb: "1E5631" } },
-  alignment: { horizontal: "center", vertical: "center", wrapText: true },
+const ESTILO_ENCABEZADO: {
+  font: Partial<ExcelJS.Font>;
+  fill: ExcelJS.FillPattern;
+  alignment: Partial<ExcelJS.Alignment>;
+  border: Partial<ExcelJS.Borders>;
+} = {
+  font: { bold: true, size: 10, color: { argb: "FFFFFFFF" } },
+  fill: { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E5631" } },
+  alignment: { horizontal: "center", vertical: "middle", wrapText: true },
   border: {
-    top: { style: "thin", color: { rgb: "CBD5E1" } },
-    bottom: { style: "medium", color: { rgb: "0F172A" } },
-    left: { style: "thin", color: { rgb: "CBD5E1" } },
-    right: { style: "thin", color: { rgb: "CBD5E1" } },
+    top: { style: "thin", color: { argb: "FFCBD5E1" } },
+    bottom: { style: "medium", color: { argb: "FF0F172A" } },
+    left: { style: "thin", color: { argb: "FFCBD5E1" } },
+    right: { style: "thin", color: { argb: "FFCBD5E1" } },
   },
 };
 
-function estiloFilaAlterna(esPar: boolean, align: "left" | "center" | "right" = "left"): EstiloCeldaExcel {
-  return {
-    font: { sz: 10, color: { rgb: "1E293B" } },
-    fill: { fgColor: { rgb: esPar ? "E8F5E9" : "FFFFFF" } },
-    alignment: { horizontal: align, vertical: "center" },
-    border: {
-      top: { style: "thin", color: { rgb: "E2E8F0" } },
-      bottom: { style: "thin", color: { rgb: "E2E8F0" } },
-      left: { style: "thin", color: { rgb: "E2E8F0" } },
-      right: { style: "thin", color: { rgb: "E2E8F0" } },
-    },
-  };
-}
-
 function csvCell(value: string | number) {
   return `"${String(value).replaceAll('"', '""')}"`;
+}
+
+function esHoraMadrugada(hora: string): boolean {
+  const h = Number.parseInt(hora.replace(/[^0-9]/g, ""), 10);
+  return !Number.isNaN(h) && h >= 0 && h <= 5;
 }
 
 function construirFilasHorarias(tienda: Tienda, curvaBase?: PuntoCurva[]): FilaHorariaExportable[] {
@@ -122,12 +99,15 @@ function construirFilasHorarias(tienda: Tienda, curvaBase?: PuntoCurva[]): FilaH
           ? Math.max(1, personasNecesarias + 1)
           : personasNecesarias;
 
+    const madrugadaBajaVenta = esHoraMadrugada(p.hora) && p.tickets < UMBRAL_TICKETS_MADRUGADA;
+    const demandaSuficiente = personasNecesarias > 0 && p.tickets >= UMBRAL_TICKETS_MADRUGADA && vtaProm >= UMBRAL_VENTA_MIN_FRANJA;
+
     const sugeridaActiva =
-      typeof ext.franjaSugerida === "boolean"
-        ? ext.franjaSugerida
-        : typeof ext.franjaSugerida === "number"
-          ? ext.franjaSugerida > 0
-          : p.alerta !== "FRANJA_VALLE" && personasNecesarias > 0;
+      ext.franjaSugerida !== undefined
+        ? typeof ext.franjaSugerida === "boolean"
+          ? ext.franjaSugerida && !madrugadaBajaVenta
+          : ext.franjaSugerida > 0 && !madrugadaBajaVenta
+        : p.alerta !== "FRANJA_VALLE" && !madrugadaBajaVenta && demandaSuficiente;
 
     return {
       tiendaId: tienda.id,
@@ -153,6 +133,9 @@ function resumirRangoHoras(horas: string[]): string {
 function construirAccionRecomendada(tienda: Tienda, filas: FilaHorariaExportable[]): string {
   const horasExceso = filas.filter((f) => f.brechaDotacion > 0).map((f) => f.hora);
   const horasValle = filas.filter((f) => f.alerta === "FRANJA_VALLE").map((f) => f.hora);
+  const horasMadrugadaBajaVenta = filas
+    .filter((f) => esHoraMadrugada(f.hora) && f.facturaPromedio < UMBRAL_TICKETS_MADRUGADA && f.personasRealesHorarias > 0)
+    .map((f) => f.hora);
   const horasFueraSugeridaConPersonal = filas
     .filter((f) => f.franjaHorarioSugerido === "—" && f.personasRealesHorarias > 0)
     .map((f) => f.hora);
@@ -177,16 +160,23 @@ function construirAccionRecomendada(tienda: Tienda, filas: FilaHorariaExportable
     );
   }
 
-  if (tienda.margenPct < MARGEN_SALUDABLE) {
+  if (tienda.estado === "Optimizable Malla" || tienda.ahorroMeta > 0) {
+    const franjaRef =
+      horasMadrugadaBajaVenta.length > 0
+        ? resumirRangoHoras(horasMadrugadaBajaVenta)
+        : horasFueraSugeridaConPersonal.length > 0
+          ? resumirRangoHoras(horasFueraSugeridaConPersonal)
+          : horasValle.length > 0
+            ? resumirRangoHoras(horasValle)
+            : "[horas valle/extremo horario]";
     acciones.push(
-      `Margen en [${pct(tienda.margenPct)}] bajo umbral ≥ ${MARGEN_SALUDABLE.toFixed(1).replace(".", ",")}%; priorizar mezcla de categorías de mayor margen y evitar sobre-dotación en horas de baja facturación.`,
+      `Optimizable Malla: enfocar ajuste de turnos en ${franjaRef} y recargos (${cop(tienda.costoExtras)} actuales) para liberar ${cop(tienda.ahorroMeta)} de ahorro meta.`,
     );
   }
 
-  if (horasValle.length > 0 || horasFueraSugeridaConPersonal.length > 0) {
-    const focoValle = horasFueraSugeridaConPersonal.length > 0 ? horasFueraSugeridaConPersonal : horasValle;
+  if (tienda.margenPct < MARGEN_SALUDABLE) {
     acciones.push(
-      `Evaluar ajuste o cierre en franja valle ${resumirRangoHoras(focoValle)} donde la demanda no justifica la dotación activa.`,
+      `Margen en [${pct(tienda.margenPct)}] bajo umbral ≥ ${MARGEN_SALUDABLE.toFixed(1).replace(".", ",")}%; priorizar mezcla de categorías de mayor margen y evitar sobre-dotación en horas de baja facturación.`,
     );
   }
 
@@ -323,26 +313,48 @@ export function generarInforme(tiendas: Tienda[], filtros: Filtros, opciones?: O
   return "\uFEFF" + rows.map((row) => row.map(csvCell).join(";")).join("\r\n");
 }
 
-function estilizarCelda(
-  ws: XLSX.WorkSheet,
-  colIndex: number,
-  rowIndex: number,
-  style: EstiloCeldaExcel,
-  numFmt?: string,
+function aplicarEstiloFila(
+  ws: ExcelJS.Worksheet,
+  rowNumber: number,
+  colCount: number,
+  options: {
+    esEncabezado?: boolean;
+    esPar?: boolean;
+    alineaciones?: Record<number, "left" | "center" | "right">;
+    formatos?: Record<number, string>;
+    wrapCols?: number[];
+  },
 ) {
-  const ref = XLSX.utils.encode_cell({ c: colIndex, r: rowIndex });
-  const cell = ws[ref] as CeldaConEstilo | undefined;
-  if (!cell) return;
-  cell.s = {
-    ...style,
-    ...(numFmt !== undefined ? { numFmt } : {}),
-  };
-  if (numFmt !== undefined && typeof cell.v === "number") {
-    cell.z = numFmt;
+  const row = ws.getRow(rowNumber);
+  row.height = options.esEncabezado ? 24 : 20;
+
+  for (let c = 1; c <= colCount; c++) {
+    const cell = row.getCell(c);
+    if (options.esEncabezado) {
+      cell.font = ESTILO_ENCABEZADO.font;
+      cell.fill = ESTILO_ENCABEZADO.fill;
+      cell.alignment = ESTILO_ENCABEZADO.alignment;
+      cell.border = ESTILO_ENCABEZADO.border;
+    } else {
+      const fillArgb = options.esPar ? "FFE8F5E9" : "FFFFFFFF";
+      const align = options.alineaciones?.[c] ?? "left";
+      const wrap = options.wrapCols?.includes(c) ?? false;
+      cell.font = { size: 10, color: { argb: "FF1E293B" } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fillArgb } };
+      cell.alignment = { horizontal: align, vertical: "middle", wrapText: wrap };
+      cell.border = BORDE_SUAVE;
+      if (options.formatos?.[c] && typeof cell.value === "number") {
+        cell.numFmt = options.formatos[c]!;
+      }
+    }
   }
 }
 
-export function generarLibroExcel(tiendas: Tienda[], filtros: Filtros, opciones?: OpcionesInforme): XLSX.WorkBook {
+export async function generarLibroExcel(
+  tiendas: Tienda[],
+  filtros: Filtros,
+  opciones?: OpcionesInforme,
+): Promise<ExcelJS.Workbook> {
   const k = calcularKpis(tiendas);
   const periodoTexto = opciones?.periodo && opciones.periodo !== "Q1" ? opciones.periodo : "Q1 — Enero a marzo";
   const origenTexto =
@@ -355,38 +367,77 @@ export function generarLibroExcel(tiendas: Tienda[], filtros: Filtros, opciones?
     filas: construirFilasHorarias(t, opciones?.curvasPorTienda?.[t.id]),
   }));
 
-  const resumenRows: (string | number)[][] = [
-    ["COPSERVIR — Informe ejecutivo de control de planta"],
-    ["Periodo", periodoTexto],
-    ["Origen", origenTexto],
-    ["Zona", filtros.zona, "Ciudad", filtros.ciudad, "Tienda", filtros.tienda, "Estado", filtros.estado ?? "Todas"],
-    [],
-    ["Indicador", "Valor"],
-    ["Ventas Totales", k.ventas],
-    ["% Nómina", k.costoLaboralPct / 100],
-    ["Meta costo laboral", META_COSTO / 100],
-    ["Ahorro Meta", k.ahorro],
-    ["Margen Ponderado", k.margenPct / 100],
-    [],
-    [
-      "ID Tienda",
-      "Zona",
-      "Ciudad",
-      "Ventas COP",
-      "Costo laboral COP",
-      "% Nómina",
-      "Recargos COP",
-      "Ahorro Meta COP",
-      "Margen %",
-      "Estado",
-      "Acción recomendada",
-    ],
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "COPSERVIR Decision Intelligence";
+  workbook.created = new Date();
+
+  // --- Hoja 1: Resumen y Tiendas ---
+  const wsResumen = workbook.addWorksheet("Resumen y Tiendas");
+  wsResumen.columns = [
+    { width: 16 },
+    { width: 22 },
+    { width: 18 },
+    { width: 18 },
+    { width: 18 },
+    { width: 13 },
+    { width: 17 },
+    { width: 18 },
+    { width: 13 },
+    { width: 20 },
+    { width: 92 },
   ];
 
-  const filaEncabezadoTiendas = resumenRows.length - 1;
-  const inicioTablaTiendas = resumenRows.length;
-  curvasPorTienda.forEach(({ tienda: t, filas }) => {
-    resumenRows.push([
+  wsResumen.addRow(["COPSERVIR — Informe ejecutivo de control de planta"]).font = {
+    bold: true,
+    size: 13,
+    color: { argb: "FF0F172A" },
+  };
+  wsResumen.addRow(["Periodo", periodoTexto]);
+  wsResumen.addRow(["Origen", origenTexto]);
+  wsResumen.addRow(["Zona", filtros.zona, "Ciudad", filtros.ciudad, "Tienda", filtros.tienda, "Estado", filtros.estado ?? "Todas"]);
+  wsResumen.addRow([]);
+
+  wsResumen.addRow(["Indicador", "Valor"]);
+  aplicarEstiloFila(wsResumen, 6, 2, { esEncabezado: true });
+
+  const kpiRows: [string, number, string][] = [
+    ["Ventas Totales", k.ventas, FORMATO_COP],
+    ["% Nómina", k.costoLaboralPct / 100, FORMATO_PCT_2],
+    ["Meta costo laboral", META_COSTO / 100, FORMATO_PCT_1],
+    ["Ahorro Meta", k.ahorro, FORMATO_COP],
+    ["Margen Ponderado", k.margenPct / 100, FORMATO_PCT_1],
+  ];
+
+  kpiRows.forEach(([label, val, numFmt], idx) => {
+    const rNum = 7 + idx;
+    wsResumen.addRow([label, val]);
+    aplicarEstiloFila(wsResumen, rNum, 2, {
+      esPar: idx % 2 === 1,
+      alineaciones: { 1: "left", 2: "right" },
+      formatos: { 2: numFmt },
+    });
+  });
+
+  wsResumen.addRow([]);
+  wsResumen.addRow([
+    "ID Tienda",
+    "Zona",
+    "Ciudad",
+    "Ventas COP",
+    "Costo laboral COP",
+    "% Nómina",
+    "Recargos COP",
+    "Ahorro Meta COP",
+    "Margen %",
+    "Estado",
+    "Acción recomendada",
+  ]);
+  const filaEncabezadoTiendas = wsResumen.rowCount;
+  aplicarEstiloFila(wsResumen, filaEncabezadoTiendas, 11, { esEncabezado: true });
+
+  curvasPorTienda.forEach(({ tienda: t, filas }, idx) => {
+    const rNum = filaEncabezadoTiendas + 1 + idx;
+    wsResumen.addRow([
       t.id,
       t.zona,
       t.ciudad,
@@ -399,15 +450,43 @@ export function generarLibroExcel(tiendas: Tienda[], filtros: Filtros, opciones?
       t.estado,
       construirAccionRecomendada(t, filas),
     ]);
+    aplicarEstiloFila(wsResumen, rNum, 11, {
+      esPar: idx % 2 === 1,
+      alineaciones: {
+        1: "center",
+        2: "left",
+        3: "left",
+        4: "right",
+        5: "right",
+        6: "right",
+        7: "right",
+        8: "right",
+        9: "right",
+        10: "center",
+        11: "left",
+      },
+      formatos: {
+        4: FORMATO_COP,
+        5: FORMATO_COP,
+        6: FORMATO_PCT_2,
+        7: FORMATO_COP,
+        8: FORMATO_COP,
+        9: FORMATO_PCT_1,
+      },
+      wrapCols: [11],
+    });
+    wsResumen.getRow(rNum).height = 34;
   });
 
   const esc = opciones?.escenario;
-  let filaEncabezadoEscenario = -1;
   if (esc) {
-    resumenRows.push([]);
-    resumenRows.push(["Simulación prescriptiva seleccionada"]);
-    filaEncabezadoEscenario = resumenRows.length;
-    resumenRows.push([
+    wsResumen.addRow([]);
+    wsResumen.addRow(["Simulación prescriptiva seleccionada"]).font = {
+      bold: true,
+      size: 11,
+      color: { argb: "FF0F172A" },
+    };
+    wsResumen.addRow([
       "Tienda",
       "Periodo",
       "Escenario",
@@ -418,7 +497,10 @@ export function generarLibroExcel(tiendas: Tienda[], filtros: Filtros, opciones?
       "Reducción Punto de Equilibrio COP",
       "Descripción",
     ]);
-    resumenRows.push([
+    const rHeadEsc = wsResumen.rowCount;
+    aplicarEstiloFila(wsResumen, rHeadEsc, 9, { esEncabezado: true });
+
+    wsResumen.addRow([
       `${esc.idTienda} · ${esc.nombreTienda}`,
       esc.periodo,
       esc.escenario.nombre,
@@ -429,85 +511,51 @@ export function generarLibroExcel(tiendas: Tienda[], filtros: Filtros, opciones?
       esc.escenario.reduccion_punto_equilibrio_cop,
       esc.escenario.descripcion,
     ]);
-  }
-
-  const wsResumen = XLSX.utils.aoa_to_sheet(resumenRows);
-  wsResumen["!cols"] = [
-    { wch: 18 },
-    { wch: 22 },
-    { wch: 18 },
-    { wch: 18 },
-    { wch: 18 },
-    { wch: 13 },
-    { wch: 17 },
-    { wch: 18 },
-    { wch: 13 },
-    { wch: 18 },
-    { wch: 88 },
-  ];
-
-  estilizarCelda(wsResumen, 0, 0, ESTILO_TITULO);
-  for (let c = 0; c < 11; c++) {
-    estilizarCelda(wsResumen, c, filaEncabezadoTiendas, ESTILO_ENCABEZADO_TABLA);
-  }
-
-  estilizarCelda(wsResumen, 1, 6, estiloFilaAlterna(false, "right"), FORMATO_COP);
-  estilizarCelda(wsResumen, 1, 7, estiloFilaAlterna(true, "right"), FORMATO_PCT_2);
-  estilizarCelda(wsResumen, 1, 8, estiloFilaAlterna(false, "right"), FORMATO_PCT_1);
-  estilizarCelda(wsResumen, 1, 9, estiloFilaAlterna(true, "right"), FORMATO_COP);
-  estilizarCelda(wsResumen, 1, 10, estiloFilaAlterna(false, "right"), FORMATO_PCT_1);
-
-  for (let i = 0; i < curvasPorTienda.length; i++) {
-    const r = inicioTablaTiendas + i;
-    const esPar = i % 2 === 1;
-    estilizarCelda(wsResumen, 0, r, estiloFilaAlterna(esPar, "center"));
-    estilizarCelda(wsResumen, 1, r, estiloFilaAlterna(esPar, "left"));
-    estilizarCelda(wsResumen, 2, r, estiloFilaAlterna(esPar, "left"));
-    estilizarCelda(wsResumen, 3, r, estiloFilaAlterna(esPar, "right"), FORMATO_COP);
-    estilizarCelda(wsResumen, 4, r, estiloFilaAlterna(esPar, "right"), FORMATO_COP);
-    estilizarCelda(wsResumen, 5, r, estiloFilaAlterna(esPar, "right"), FORMATO_PCT_2);
-    estilizarCelda(wsResumen, 6, r, estiloFilaAlterna(esPar, "right"), FORMATO_COP);
-    estilizarCelda(wsResumen, 7, r, estiloFilaAlterna(esPar, "right"), FORMATO_COP);
-    estilizarCelda(wsResumen, 8, r, estiloFilaAlterna(esPar, "right"), FORMATO_PCT_1);
-    estilizarCelda(wsResumen, 9, r, estiloFilaAlterna(esPar, "center"));
-    estilizarCelda(wsResumen, 10, r, {
-      ...estiloFilaAlterna(esPar, "left"),
-      alignment: { horizontal: "left", vertical: "center", wrapText: true },
+    aplicarEstiloFila(wsResumen, rHeadEsc + 1, 9, {
+      esPar: false,
+      alineaciones: { 5: "right", 6: "right", 7: "right", 8: "right", 9: "left" },
+      formatos: { 5: FORMATO_PCT_1, 6: FORMATO_COP, 7: FORMATO_PCT_2, 8: FORMATO_COP },
+      wrapCols: [9],
     });
   }
 
-  if (filaEncabezadoEscenario !== -1) {
-    for (let c = 0; c < 9; c++) {
-      estilizarCelda(wsResumen, c, filaEncabezadoEscenario, ESTILO_ENCABEZADO_TABLA);
-    }
-    const rEsc = filaEncabezadoEscenario + 1;
-    estilizarCelda(wsResumen, 4, rEsc, estiloFilaAlterna(false, "right"), FORMATO_PCT_1);
-    estilizarCelda(wsResumen, 5, rEsc, estiloFilaAlterna(false, "right"), FORMATO_COP);
-    estilizarCelda(wsResumen, 6, rEsc, estiloFilaAlterna(false, "right"), FORMATO_PCT_2);
-    estilizarCelda(wsResumen, 7, rEsc, estiloFilaAlterna(false, "right"), FORMATO_COP);
-  }
-
-  const curvaRows: (string | number)[][] = [
-    ["COPSERVIR — Curvas de demanda horaria"],
-    ["Periodo", periodoTexto, "Tienda filtro", filtros.tienda],
-    [],
-    [
-      "Cod",
-      "Punto Venta",
-      "Hora",
-      "Vta Prom",
-      "Factura_Promedio",
-      "Personas_Reales_Horarias",
-      "Personas_Necesarias",
-      "Franja_Horario_Sugerido",
-    ],
+  // --- Hoja 2: Curva Horaria ---
+  const wsCurva = workbook.addWorksheet("Curva Horaria");
+  wsCurva.columns = [
+    { width: 10 },
+    { width: 26 },
+    { width: 10 },
+    { width: 18 },
+    { width: 18 },
+    { width: 25 },
+    { width: 22 },
+    { width: 26 },
   ];
 
-  const filaEncabezadoCurva = 3;
-  const inicioCurva = curvaRows.length;
+  wsCurva.addRow(["COPSERVIR — Curvas de demanda horaria"]).font = {
+    bold: true,
+    size: 13,
+    color: { argb: "FF0F172A" },
+  };
+  wsCurva.addRow(["Periodo", periodoTexto, "Tienda filtro", filtros.tienda]);
+  wsCurva.addRow([]);
+  wsCurva.addRow([
+    "Cod",
+    "Punto Venta",
+    "Hora",
+    "Vta Prom",
+    "Factura_Promedio",
+    "Personas_Reales_Horarias",
+    "Personas_Necesarias",
+    "Franja_Horario_Sugerido",
+  ]);
+  const filaEncabezadoCurva = wsCurva.rowCount;
+  aplicarEstiloFila(wsCurva, filaEncabezadoCurva, 8, { esEncabezado: true });
+
   const todasLasFilas = curvasPorTienda.flatMap(({ filas }) => filas);
-  todasLasFilas.forEach((f) => {
-    curvaRows.push([
+  todasLasFilas.forEach((f, idx) => {
+    const rNum = filaEncabezadoCurva + 1 + idx;
+    wsCurva.addRow([
       f.tiendaId,
       f.puntoVenta,
       f.hora,
@@ -517,55 +565,41 @@ export function generarLibroExcel(tiendas: Tienda[], filtros: Filtros, opciones?
       f.personasNecesarias,
       f.franjaHorarioSugerido,
     ]);
+    aplicarEstiloFila(wsCurva, rNum, 8, {
+      esPar: idx % 2 === 1,
+      alineaciones: {
+        1: "center",
+        2: "left",
+        3: "center",
+        4: "right",
+        5: "right",
+        6: "right",
+        7: "right",
+        8: "center",
+      },
+      formatos: {
+        4: FORMATO_COP,
+        5: FORMATO_ENTERO,
+        6: FORMATO_ENTERO,
+        7: FORMATO_ENTERO,
+      },
+    });
   });
 
   if (tiendas.some((t) => t.id === "905")) {
-    curvaRows.push([]);
-    curvaRows.push([
+    wsCurva.addRow([]);
+    wsCurva.addRow([
       "Alerta Tienda 905",
       "Franja crítica 02:00–05:59; ventas marginales 2,3%; causación de recargo nocturno; reducir dotación a 1–2 colaboradores.",
     ]);
   }
 
-  const wsCurva = XLSX.utils.aoa_to_sheet(curvaRows);
-  wsCurva["!cols"] = [
-    { wch: 10 },
-    { wch: 24 },
-    { wch: 10 },
-    { wch: 18 },
-    { wch: 18 },
-    { wch: 25 },
-    { wch: 22 },
-    { wch: 26 },
-  ];
-
-  estilizarCelda(wsCurva, 0, 0, ESTILO_TITULO);
-  for (let c = 0; c < 8; c++) {
-    estilizarCelda(wsCurva, c, filaEncabezadoCurva, ESTILO_ENCABEZADO_TABLA);
-  }
-
-  for (let i = 0; i < todasLasFilas.length; i++) {
-    const r = inicioCurva + i;
-    const esPar = i % 2 === 1;
-    estilizarCelda(wsCurva, 0, r, estiloFilaAlterna(esPar, "center"));
-    estilizarCelda(wsCurva, 1, r, estiloFilaAlterna(esPar, "left"));
-    estilizarCelda(wsCurva, 2, r, estiloFilaAlterna(esPar, "center"));
-    estilizarCelda(wsCurva, 3, r, estiloFilaAlterna(esPar, "right"), FORMATO_COP);
-    estilizarCelda(wsCurva, 4, r, estiloFilaAlterna(esPar, "right"), FORMATO_ENTERO);
-    estilizarCelda(wsCurva, 5, r, estiloFilaAlterna(esPar, "right"), FORMATO_ENTERO);
-    estilizarCelda(wsCurva, 6, r, estiloFilaAlterna(esPar, "right"), FORMATO_ENTERO);
-    estilizarCelda(wsCurva, 7, r, estiloFilaAlterna(esPar, "center"));
-  }
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, wsResumen, "Resumen y Tiendas");
-  XLSX.utils.book_append_sheet(wb, wsCurva, "Curva Horaria");
-  return wb;
+  return workbook;
 }
 
-export function descargarInformeExcel(tiendas: Tienda[], filtros: Filtros, opciones?: OpcionesInforme) {
-  const wb = generarLibroExcel(tiendas, filtros, opciones);
-  const buffer = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+export async function descargarInformeExcel(tiendas: Tienda[], filtros: Filtros, opciones?: OpcionesInforme) {
+  const workbook = await generarLibroExcel(tiendas, filtros, opciones);
+  const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
