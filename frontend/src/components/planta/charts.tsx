@@ -75,11 +75,15 @@ export function seleccionarTopMatriz(tiendas: Tienda[], limite = 5) {
   const topOptimizables = optimizables.slice(0, limite);
   const topCriticos = criticos.slice(0, limite);
 
-  // Orden de capas: Óptimo al fondo, Optimizable en medio, Crítico encima
   const visibles = [...topOptimos, ...topOptimizables, ...topCriticos];
 
   return {
     visibles,
+    listas: {
+      Óptimo: optimos,
+      "Optimizable Malla": optimizables,
+      Crítico: criticos,
+    } as Record<EstadoMatriz, Tienda[]>,
     totales: {
       optimo: optimos.length,
       optimizable: optimizables.length,
@@ -95,8 +99,20 @@ export function seleccionarTopMatriz(tiendas: Tienda[], limite = 5) {
   };
 }
 
+function textoContador(mostrados: number, total: number, verTodas: boolean) {
+  if (!verTodas && total > mostrados) return `Top ${mostrados} de ${total}`;
+  return `${mostrados} de ${total}`;
+}
+
+const META_ESTADO: Record<EstadoMatriz, { titulo: string; dotClass: string }> = {
+  Óptimo: { titulo: "Óptimo", dotClass: "legend-dot" },
+  Crítico: { titulo: "Riesgo Comercial", dotClass: "legend-dot danger" },
+  "Optimizable Malla": { titulo: "Optimizable Malla", dotClass: "legend-dot warning" },
+};
+
 export function EfficiencyMatrix({ tiendas, onSelect }: { tiendas: Tienda[]; onSelect: (t: Tienda) => void }) {
   const [verTodas, setVerTodas] = useState(false);
+  const [hoverEstado, setHoverEstado] = useState<EstadoMatriz | null>(null);
   const [activos, setActivos] = useState<Record<EstadoMatriz, boolean>>({
     Óptimo: true,
     Crítico: true,
@@ -109,25 +125,26 @@ export function EfficiencyMatrix({ tiendas, onSelect }: { tiendas: Tienda[]; onS
   const basePuntos = useMemo(() => {
     if (!verTodas) return resumen.visibles;
     return [
-      ...tiendas.filter((t) => t.estado === "Óptimo"),
-      ...tiendas.filter((t) => t.estado === "Optimizable Malla"),
-      ...tiendas.filter((t) => t.estado === "Crítico"),
+      ...resumen.listas["Óptimo"],
+      ...resumen.listas["Optimizable Malla"],
+      ...resumen.listas["Crítico"],
     ];
-  }, [tiendas, resumen.visibles, verTodas]);
+  }, [resumen, verTodas]);
 
   const puntosFiltrados = useMemo(
     () => basePuntos.filter((t) => activos[t.estado]),
     [basePuntos, activos],
   );
 
-  const criticas = tiendas.filter((t) => t.estado === "Crítico");
-  const optimizables = tiendas.filter((t) => t.estado === "Optimizable Malla");
+  const criticas = resumen.listas["Crítico"];
+  const optimizables = resumen.listas["Optimizable Malla"];
 
   const toggleEstado = (estado: EstadoMatriz) => {
     setActivos((prev) => ({ ...prev, [estado]: !prev[estado] }));
   };
 
   const mostrarEtiquetas = puntosFiltrados.length <= 15;
+  const tiendasHover = hoverEstado ? resumen.listas[hoverEstado] : [];
 
   return (
     <section className="chart-panel" aria-label="Matriz estratégica de eficiencia">
@@ -278,35 +295,109 @@ export function EfficiencyMatrix({ tiendas, onSelect }: { tiendas: Tienda[]; onS
           </ScatterChart>
         </ResponsiveContainer>
       </div>
-      <div className="chart-legend" role="group" aria-label="Filtros de estado en matriz">
-        <button
-          type="button"
-          onClick={() => toggleEstado("Óptimo")}
-          className={`legend-item cursor-pointer transition-opacity ${activos["Óptimo"] ? "opacity-100" : "opacity-40 line-through"}`}
-          aria-pressed={activos["Óptimo"]}
-        >
-          <i className="legend-dot" />
-          Óptimo ({!verTodas && hayRecorte ? `${resumen.mostrados.optimo} de ${resumen.totales.optimo}` : resumen.totales.optimo})
-        </button>
-        <button
-          type="button"
-          onClick={() => toggleEstado("Crítico")}
-          className={`legend-item cursor-pointer transition-opacity ${activos["Crítico"] ? "opacity-100" : "opacity-40 line-through"}`}
-          aria-pressed={activos["Crítico"]}
-        >
-          <i className="legend-dot danger" />
-          Riesgo Comercial ({!verTodas && hayRecorte ? `${resumen.mostrados.critico} de ${resumen.totales.critico}` : resumen.totales.critico})
-        </button>
-        <button
-          type="button"
-          onClick={() => toggleEstado("Optimizable Malla")}
-          className={`legend-item cursor-pointer transition-opacity ${activos["Optimizable Malla"] ? "opacity-100" : "opacity-40 line-through"}`}
-          aria-pressed={activos["Optimizable Malla"]}
-        >
-          <i className="legend-dot warning" />
-          Optimizable Malla ({!verTodas && hayRecorte ? `${resumen.mostrados.optimizable} de ${resumen.totales.optimizable}` : resumen.totales.optimizable})
-        </button>
+
+      {/* Leyenda interactiva con ventana flotante de detalle por convención */}
+      <div
+        className="relative"
+        onMouseLeave={() => setHoverEstado(null)}
+      >
+        {hoverEstado && (
+          <div className="absolute bottom-full left-1/2 z-30 w-[min(760px,96%)] -translate-x-1/2 pb-2">
+            <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-xl">
+              <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-1.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                  <i className={META_ESTADO[hoverEstado].dotClass} />
+                  <span>{META_ESTADO[hoverEstado].titulo}</span>
+                  <span className="font-normal text-slate-500">
+                    ({tiendasHover.length} {tiendasHover.length === 1 ? "punto de venta" : "puntos de venta"})
+                  </span>
+                </div>
+                <span className="text-[10.5px] text-slate-400">Clic en una fila para ver plan</span>
+              </div>
+
+              {tiendasHover.length === 0 ? (
+                <p className="py-2 text-center text-xs text-slate-500">
+                  No hay puntos de venta clasificados en esta convención para el filtro actual.
+                </p>
+              ) : (
+                <div className="max-h-56 overflow-y-auto">
+                  <table className="w-full border-collapse text-left text-[11px]">
+                    <thead className="sticky top-0 bg-slate-50 text-slate-500">
+                      <tr>
+                        <th className="px-2 py-1.5 font-medium">Punto de venta</th>
+                        <th className="px-2 py-1.5 font-medium">Zona</th>
+                        <th className="px-2 py-1.5 text-right font-medium">Margen pond.</th>
+                        <th className="px-2 py-1.5 text-right font-medium">Costo laboral</th>
+                        <th className="px-2 py-1.5 text-right font-medium">Pto. equilibrio</th>
+                        <th className="px-2 py-1.5 font-medium">Diagnóstico</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {tiendasHover.map((t) => (
+                        <tr
+                          key={t.id}
+                          onClick={() => {
+                            setHoverEstado(null);
+                            onSelect(t);
+                          }}
+                          className="cursor-pointer transition-colors hover:bg-slate-50"
+                        >
+                          <td className="px-2 py-1.5 font-medium text-slate-800">
+                            {t.nombre} · <span className="font-normal text-slate-500">{t.ciudad}</span>
+                          </td>
+                          <td className="px-2 py-1.5 text-slate-600">{t.zona}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-700">{pct(t.margenPct)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-700">{pct(t.costoLaboralPct, 2)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-slate-700">
+                            {t.puntoEquilibrio ? cop(t.puntoEquilibrio) : "—"}
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <span className={`badge ${badgeEstado(t.estado)}`}>{t.riesgo ?? "Dotación óptima"}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="chart-legend" role="group" aria-label="Filtros de estado en matriz">
+          <button
+            type="button"
+            onClick={() => toggleEstado("Óptimo")}
+            onMouseEnter={() => setHoverEstado("Óptimo")}
+            className={`legend-item cursor-pointer transition-opacity ${activos["Óptimo"] ? "opacity-100" : "opacity-40 line-through"}`}
+            aria-pressed={activos["Óptimo"]}
+          >
+            <i className="legend-dot" />
+            Óptimo ({textoContador(resumen.mostrados.optimo, resumen.totales.optimo, verTodas)})
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleEstado("Crítico")}
+            onMouseEnter={() => setHoverEstado("Crítico")}
+            className={`legend-item cursor-pointer transition-opacity ${activos["Crítico"] ? "opacity-100" : "opacity-40 line-through"}`}
+            aria-pressed={activos["Crítico"]}
+          >
+            <i className="legend-dot danger" />
+            Riesgo Comercial ({textoContador(resumen.mostrados.critico, resumen.totales.critico, verTodas)})
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleEstado("Optimizable Malla")}
+            onMouseEnter={() => setHoverEstado("Optimizable Malla")}
+            className={`legend-item cursor-pointer transition-opacity ${activos["Optimizable Malla"] ? "opacity-100" : "opacity-40 line-through"}`}
+            aria-pressed={activos["Optimizable Malla"]}
+          >
+            <i className="legend-dot warning" />
+            Optimizable Malla ({textoContador(resumen.mostrados.optimizable, resumen.totales.optimizable, verTodas)})
+          </button>
+        </div>
       </div>
+
       {(criticas.length > 0 || optimizables.length > 0) && (
         <div className="matrix-insights">
           {criticas.slice(0, 1).map((t) => (
