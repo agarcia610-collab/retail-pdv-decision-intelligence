@@ -21,21 +21,77 @@ export interface OpcionesInforme {
 
 interface FilaHorariaExportable {
   tiendaId: string;
+  puntoVenta: string;
   hora: string;
-  ventaPromHora: number;
-  tickets: number;
-  colaboradoresReales: number;
-  colaboradoresOptimos: number;
-  franjaHorarioSugerido: "SI" | "NO";
+  vtaProm: number;
+  facturaPromedio: number;
+  personasRealesHorarias: number;
+  personasNecesarias: number;
+  franjaHorarioSugerido: string;
   brechaDotacion: number;
   alerta?: string;
 }
+
+interface EstiloCeldaExcel {
+  font?: {
+    bold?: boolean;
+    sz?: number;
+    color?: { rgb: string };
+  };
+  fill?: {
+    fgColor?: { rgb: string };
+  };
+  alignment?: {
+    horizontal?: "left" | "center" | "right";
+    vertical?: "top" | "center" | "bottom";
+    wrapText?: boolean;
+  };
+  border?: {
+    top?: { style: "thin" | "medium"; color: { rgb: string } };
+    bottom?: { style: "thin" | "medium"; color: { rgb: string } };
+    left?: { style: "thin" | "medium"; color: { rgb: string } };
+    right?: { style: "thin" | "medium"; color: { rgb: string } };
+  };
+  numFmt?: string;
+}
+
+type CeldaConEstilo = XLSX.CellObject & { s?: EstiloCeldaExcel };
 
 const TICKET_MEDIO_RESPALDO = 28000;
 const FORMATO_COP = '"$ "#,##0';
 const FORMATO_ENTERO = "#,##0";
 const FORMATO_PCT_1 = "0.0%";
 const FORMATO_PCT_2 = "0.00%";
+
+const ESTILO_TITULO: EstiloCeldaExcel = {
+  font: { bold: true, sz: 13, color: { rgb: "0F172A" } },
+};
+
+const ESTILO_ENCABEZADO_TABLA: EstiloCeldaExcel = {
+  font: { bold: true, sz: 10, color: { rgb: "FFFFFF" } },
+  fill: { fgColor: { rgb: "1E5631" } },
+  alignment: { horizontal: "center", vertical: "center", wrapText: true },
+  border: {
+    top: { style: "thin", color: { rgb: "CBD5E1" } },
+    bottom: { style: "medium", color: { rgb: "0F172A" } },
+    left: { style: "thin", color: { rgb: "CBD5E1" } },
+    right: { style: "thin", color: { rgb: "CBD5E1" } },
+  },
+};
+
+function estiloFilaAlterna(esPar: boolean, align: "left" | "center" | "right" = "left"): EstiloCeldaExcel {
+  return {
+    font: { sz: 10, color: { rgb: "1E293B" } },
+    fill: { fgColor: { rgb: esPar ? "E8F5E9" : "FFFFFF" } },
+    alignment: { horizontal: align, vertical: "center" },
+    border: {
+      top: { style: "thin", color: { rgb: "E2E8F0" } },
+      bottom: { style: "thin", color: { rgb: "E2E8F0" } },
+      left: { style: "thin", color: { rgb: "E2E8F0" } },
+      right: { style: "thin", color: { rgb: "E2E8F0" } },
+    },
+  };
+}
 
 function csvCell(value: string | number) {
   return `"${String(value).replaceAll('"', '""')}"`;
@@ -51,37 +107,38 @@ function construirFilasHorarias(tienda: Tienda, curvaBase?: PuntoCurva[]): FilaH
       franjaSugerida?: number | boolean;
     };
 
-    const ventaPromHora =
+    const vtaProm =
       ext.ventas !== undefined
         ? Math.round(ext.ventas)
         : p.ventasProm !== undefined
           ? Math.round(p.ventasProm)
           : Math.round(p.tickets * TICKET_MEDIO_RESPALDO);
 
-    const colaboradoresOptimos = Math.max(0, Math.round(p.optimos));
-    const colaboradoresReales =
+    const personasNecesarias = Math.max(0, Math.round(p.optimos));
+    const personasRealesHorarias =
       ext.personasReales !== undefined
         ? Math.max(0, Math.round(ext.personasReales))
         : p.alerta === "FRANJA_VALLE"
-          ? Math.max(1, colaboradoresOptimos + 1)
-          : colaboradoresOptimos;
+          ? Math.max(1, personasNecesarias + 1)
+          : personasNecesarias;
 
     const sugeridaActiva =
       typeof ext.franjaSugerida === "boolean"
         ? ext.franjaSugerida
         : typeof ext.franjaSugerida === "number"
           ? ext.franjaSugerida > 0
-          : p.alerta !== "FRANJA_VALLE" && colaboradoresOptimos > 0;
+          : p.alerta !== "FRANJA_VALLE" && personasNecesarias > 0;
 
     return {
       tiendaId: tienda.id,
+      puntoVenta: tienda.nombre,
       hora: p.hora,
-      ventaPromHora,
-      tickets: p.tickets,
-      colaboradoresReales,
-      colaboradoresOptimos,
-      franjaHorarioSugerido: sugeridaActiva ? "SI" : "NO",
-      brechaDotacion: colaboradoresReales - colaboradoresOptimos,
+      vtaProm,
+      facturaPromedio: p.tickets,
+      personasRealesHorarias,
+      personasNecesarias,
+      franjaHorarioSugerido: sugeridaActiva ? "☑ Sí" : "—",
+      brechaDotacion: personasRealesHorarias - personasNecesarias,
       ...(p.alerta !== undefined ? { alerta: p.alerta } : {}),
     };
   });
@@ -89,50 +146,52 @@ function construirFilasHorarias(tienda: Tienda, curvaBase?: PuntoCurva[]): FilaH
 
 function resumirRangoHoras(horas: string[]): string {
   if (horas.length === 0) return "";
-  if (horas.length === 1) return horas[0]!;
-  return `${horas[0]}–${horas[horas.length - 1]} (${horas.length}h)`;
+  if (horas.length === 1) return `[${horas[0]}]`;
+  return `[${horas[0]}–${horas[horas.length - 1]}]`;
 }
 
 function construirAccionRecomendada(tienda: Tienda, filas: FilaHorariaExportable[]): string {
   const horasExceso = filas.filter((f) => f.brechaDotacion > 0).map((f) => f.hora);
   const horasValle = filas.filter((f) => f.alerta === "FRANJA_VALLE").map((f) => f.hora);
   const horasFueraSugeridaConPersonal = filas
-    .filter((f) => f.franjaHorarioSugerido === "NO" && f.colaboradoresReales > 0)
+    .filter((f) => f.franjaHorarioSugerido === "—" && f.personasRealesHorarias > 0)
     .map((f) => f.hora);
 
   const acciones: string[] = [];
 
-  if (tienda.costoLaboralPct > META_COSTO) {
-    const brechaCosto = (tienda.costoLaboralPct - META_COSTO).toFixed(2).replace(".", ",");
+  if (horasExceso.length > 0) {
+    const filaRef = filas.find((f) => f.brechaDotacion > 0)!;
+    const picos = [...filas]
+      .sort((a, b) => b.vtaProm - a.vtaProm)
+      .slice(0, 2)
+      .map((f) => f.hora);
+    const rangoPico = picos.length > 1 ? `[${picos[0]}–${picos[1]}]` : picos[0] ? `[${picos[0]}]` : "[horas pico]";
     acciones.push(
-      `Nómina en ${pct(tienda.costoLaboralPct, 2)} (+${brechaCosto} pp sobre meta ≤ ${META_COSTO}%): priorizar ajuste de recargos y horas extras para liberar hasta ${cop(tienda.ahorroMeta)}.`,
+      `Ajustar dotación en ${resumirRangoHoras(horasExceso)} donde hay ${filaRef.personasRealesHorarias} colab. reales vs. ${filaRef.personasNecesarias} óptimo; evaluar recorte o reasignación hacia picos de ${rangoPico} para capturar ahorro sobre recargos (${cop(tienda.ahorroMeta)} meta).`,
+    );
+  }
+
+  if (tienda.costoLaboralPct > META_COSTO) {
+    acciones.push(
+      `Costo laboral en [${pct(tienda.costoLaboralPct, 2)}] sobre meta ≤ ${META_COSTO.toFixed(1).replace(".", ",")}%; revisar turnos en franja nocturna/extremo horario y concentrar cobertura en horas con franja sugerida activa.`,
     );
   }
 
   if (tienda.margenPct < MARGEN_SALUDABLE) {
-    const brechaMargen = (MARGEN_SALUDABLE - tienda.margenPct).toFixed(1).replace(".", ",");
     acciones.push(
-      `Margen en ${pct(tienda.margenPct)} (-${brechaMargen} pp bajo umbral ≥ ${MARGEN_SALUDABLE}%): revisar mix de venta y evitar sobre-dotación en horas de baja facturación.`,
-    );
-  }
-
-  if (horasExceso.length > 0) {
-    acciones.push(
-      `Reasignar o recortar exceso de personal (reales > óptimos) en ${resumirRangoHoras(horasExceso)}; foco de ahorro estimado: ${cop(tienda.ahorroMeta)}.`,
+      `Margen en [${pct(tienda.margenPct)}] bajo umbral ≥ ${MARGEN_SALUDABLE.toFixed(1).replace(".", ",")}%; priorizar mezcla de categorías de mayor margen y evitar sobre-dotación en horas de baja facturación.`,
     );
   }
 
   if (horasValle.length > 0 || horasFueraSugeridaConPersonal.length > 0) {
     const focoValle = horasFueraSugeridaConPersonal.length > 0 ? horasFueraSugeridaConPersonal : horasValle;
     acciones.push(
-      `Evaluar recorte o cierre/ajuste de malla en franja valle ${resumirRangoHoras(focoValle)} donde la demanda no justifica la planta activa.`,
+      `Evaluar ajuste o cierre en franja valle ${resumirRangoHoras(focoValle)} donde la demanda no justifica la dotación activa.`,
     );
   }
 
   if (acciones.length === 0) {
-    const pico = [...filas].sort((a, b) => b.ventaPromHora - a.ventaPromHora)[0];
-    const textoPico = pico ? ` Concentrar cobertura en pico ${pico.hora} (${cop(pico.ventaPromHora)}/h) y ` : " ";
-    return `Operación en meta (Nómina ${pct(tienda.costoLaboralPct, 2)} ≤ ${META_COSTO}% · Margen ${pct(tienda.margenPct)} ≥ ${MARGEN_SALUDABLE}%).${textoPico}mantener franja sugerida y capturar ahorro de recargos por ${cop(tienda.ahorroMeta)}.`;
+    return `Operación sana (Nómina ${pct(tienda.costoLaboralPct, 2)} ≤ ${META_COSTO}% · Margen ${pct(tienda.margenPct)} ≥ ${MARGEN_SALUDABLE}%); mantener dotación en franja sugerida y revisar solo aperturas/cierres de baja venta (< 15 tickets/h).`;
   }
 
   return acciones.join(" ");
@@ -230,25 +289,25 @@ export function generarInforme(tiendas: Tienda[], filtros: Filtros, opciones?: O
     [],
     ["Curvas de demanda horaria — consolidadas"],
     [
-      "Tienda",
+      "Cod",
+      "Punto Venta",
       "Hora",
-      "Vr. venta prom. hora",
-      "Tickets",
-      "Colaboradores reales",
-      "Colaboradores óptimos",
-      "Franja horario sugerido",
-      "Brecha dotación",
+      "Vta Prom",
+      "Factura_Promedio",
+      "Personas_Reales_Horarias",
+      "Personas_Necesarias",
+      "Franja_Horario_Sugerido",
     ],
     ...curvasPorTienda.flatMap(({ filas }) =>
       filas.map((f) => [
         f.tiendaId,
+        f.puntoVenta,
         f.hora,
-        f.ventaPromHora,
-        f.tickets,
-        f.colaboradoresReales,
-        f.colaboradoresOptimos,
+        f.vtaProm,
+        f.facturaPromedio,
+        f.personasRealesHorarias,
+        f.personasNecesarias,
         f.franjaHorarioSugerido,
-        f.brechaDotacion,
       ]),
     ),
     ...(tiendas.some((t) => t.id === "905")
@@ -264,10 +323,21 @@ export function generarInforme(tiendas: Tienda[], filtros: Filtros, opciones?: O
   return "\uFEFF" + rows.map((row) => row.map(csvCell).join(";")).join("\r\n");
 }
 
-function aplicarFormatoCelda(ws: XLSX.WorkSheet, colIndex: number, rowIndex: number, numFmt: string) {
+function estilizarCelda(
+  ws: XLSX.WorkSheet,
+  colIndex: number,
+  rowIndex: number,
+  style: EstiloCeldaExcel,
+  numFmt?: string,
+) {
   const ref = XLSX.utils.encode_cell({ c: colIndex, r: rowIndex });
-  const cell = ws[ref];
-  if (cell && typeof cell.v === "number") {
+  const cell = ws[ref] as CeldaConEstilo | undefined;
+  if (!cell) return;
+  cell.s = {
+    ...style,
+    ...(numFmt !== undefined ? { numFmt } : {}),
+  };
+  if (numFmt !== undefined && typeof cell.v === "number") {
     cell.z = numFmt;
   }
 }
@@ -313,6 +383,7 @@ export function generarLibroExcel(tiendas: Tienda[], filtros: Filtros, opciones?
     ],
   ];
 
+  const filaEncabezadoTiendas = resumenRows.length - 1;
   const inicioTablaTiendas = resumenRows.length;
   curvasPorTienda.forEach(({ tienda: t, filas }) => {
     resumenRows.push([
@@ -372,34 +443,48 @@ export function generarLibroExcel(tiendas: Tienda[], filtros: Filtros, opciones?
     { wch: 18 },
     { wch: 13 },
     { wch: 18 },
-    { wch: 78 },
+    { wch: 88 },
   ];
 
-  // Formatos en bloque de KPIs (filas 6..10 en índice 0-based, columna 1)
-  aplicarFormatoCelda(wsResumen, 1, 6, FORMATO_COP);
-  aplicarFormatoCelda(wsResumen, 1, 7, FORMATO_PCT_2);
-  aplicarFormatoCelda(wsResumen, 1, 8, FORMATO_PCT_1);
-  aplicarFormatoCelda(wsResumen, 1, 9, FORMATO_COP);
-  aplicarFormatoCelda(wsResumen, 1, 10, FORMATO_PCT_1);
-
-  // Formatos en tabla de tiendas
-  for (let i = 0; i < curvasPorTienda.length; i++) {
-    const r = inicioTablaTiendas + i;
-    aplicarFormatoCelda(wsResumen, 3, r, FORMATO_COP);
-    aplicarFormatoCelda(wsResumen, 4, r, FORMATO_COP);
-    aplicarFormatoCelda(wsResumen, 5, r, FORMATO_PCT_2);
-    aplicarFormatoCelda(wsResumen, 6, r, FORMATO_COP);
-    aplicarFormatoCelda(wsResumen, 7, r, FORMATO_COP);
-    aplicarFormatoCelda(wsResumen, 8, r, FORMATO_PCT_1);
+  estilizarCelda(wsResumen, 0, 0, ESTILO_TITULO);
+  for (let c = 0; c < 11; c++) {
+    estilizarCelda(wsResumen, c, filaEncabezadoTiendas, ESTILO_ENCABEZADO_TABLA);
   }
 
-  // Formatos en bloque de simulación prescriptiva
+  estilizarCelda(wsResumen, 1, 6, estiloFilaAlterna(false, "right"), FORMATO_COP);
+  estilizarCelda(wsResumen, 1, 7, estiloFilaAlterna(true, "right"), FORMATO_PCT_2);
+  estilizarCelda(wsResumen, 1, 8, estiloFilaAlterna(false, "right"), FORMATO_PCT_1);
+  estilizarCelda(wsResumen, 1, 9, estiloFilaAlterna(true, "right"), FORMATO_COP);
+  estilizarCelda(wsResumen, 1, 10, estiloFilaAlterna(false, "right"), FORMATO_PCT_1);
+
+  for (let i = 0; i < curvasPorTienda.length; i++) {
+    const r = inicioTablaTiendas + i;
+    const esPar = i % 2 === 1;
+    estilizarCelda(wsResumen, 0, r, estiloFilaAlterna(esPar, "center"));
+    estilizarCelda(wsResumen, 1, r, estiloFilaAlterna(esPar, "left"));
+    estilizarCelda(wsResumen, 2, r, estiloFilaAlterna(esPar, "left"));
+    estilizarCelda(wsResumen, 3, r, estiloFilaAlterna(esPar, "right"), FORMATO_COP);
+    estilizarCelda(wsResumen, 4, r, estiloFilaAlterna(esPar, "right"), FORMATO_COP);
+    estilizarCelda(wsResumen, 5, r, estiloFilaAlterna(esPar, "right"), FORMATO_PCT_2);
+    estilizarCelda(wsResumen, 6, r, estiloFilaAlterna(esPar, "right"), FORMATO_COP);
+    estilizarCelda(wsResumen, 7, r, estiloFilaAlterna(esPar, "right"), FORMATO_COP);
+    estilizarCelda(wsResumen, 8, r, estiloFilaAlterna(esPar, "right"), FORMATO_PCT_1);
+    estilizarCelda(wsResumen, 9, r, estiloFilaAlterna(esPar, "center"));
+    estilizarCelda(wsResumen, 10, r, {
+      ...estiloFilaAlterna(esPar, "left"),
+      alignment: { horizontal: "left", vertical: "center", wrapText: true },
+    });
+  }
+
   if (filaEncabezadoEscenario !== -1) {
+    for (let c = 0; c < 9; c++) {
+      estilizarCelda(wsResumen, c, filaEncabezadoEscenario, ESTILO_ENCABEZADO_TABLA);
+    }
     const rEsc = filaEncabezadoEscenario + 1;
-    aplicarFormatoCelda(wsResumen, 4, rEsc, FORMATO_PCT_1);
-    aplicarFormatoCelda(wsResumen, 5, rEsc, FORMATO_COP);
-    aplicarFormatoCelda(wsResumen, 6, rEsc, FORMATO_PCT_2);
-    aplicarFormatoCelda(wsResumen, 7, rEsc, FORMATO_COP);
+    estilizarCelda(wsResumen, 4, rEsc, estiloFilaAlterna(false, "right"), FORMATO_PCT_1);
+    estilizarCelda(wsResumen, 5, rEsc, estiloFilaAlterna(false, "right"), FORMATO_COP);
+    estilizarCelda(wsResumen, 6, rEsc, estiloFilaAlterna(false, "right"), FORMATO_PCT_2);
+    estilizarCelda(wsResumen, 7, rEsc, estiloFilaAlterna(false, "right"), FORMATO_COP);
   }
 
   const curvaRows: (string | number)[][] = [
@@ -407,29 +492,30 @@ export function generarLibroExcel(tiendas: Tienda[], filtros: Filtros, opciones?
     ["Periodo", periodoTexto, "Tienda filtro", filtros.tienda],
     [],
     [
-      "Tienda",
+      "Cod",
+      "Punto Venta",
       "Hora",
-      "Vr. venta prom. hora",
-      "Tickets",
-      "Colaboradores reales",
-      "Colaboradores óptimos",
-      "Franja horario sugerido",
-      "Brecha dotación",
+      "Vta Prom",
+      "Factura_Promedio",
+      "Personas_Reales_Horarias",
+      "Personas_Necesarias",
+      "Franja_Horario_Sugerido",
     ],
   ];
 
+  const filaEncabezadoCurva = 3;
   const inicioCurva = curvaRows.length;
   const todasLasFilas = curvasPorTienda.flatMap(({ filas }) => filas);
   todasLasFilas.forEach((f) => {
     curvaRows.push([
       f.tiendaId,
+      f.puntoVenta,
       f.hora,
-      f.ventaPromHora,
-      f.tickets,
-      f.colaboradoresReales,
-      f.colaboradoresOptimos,
+      f.vtaProm,
+      f.facturaPromedio,
+      f.personasRealesHorarias,
+      f.personasNecesarias,
       f.franjaHorarioSugerido,
-      f.brechaDotacion,
     ]);
   });
 
@@ -443,23 +529,32 @@ export function generarLibroExcel(tiendas: Tienda[], filtros: Filtros, opciones?
 
   const wsCurva = XLSX.utils.aoa_to_sheet(curvaRows);
   wsCurva["!cols"] = [
-    { wch: 14 },
-    { wch: 12 },
-    { wch: 22 },
-    { wch: 12 },
-    { wch: 22 },
-    { wch: 22 },
+    { wch: 10 },
     { wch: 24 },
+    { wch: 10 },
     { wch: 18 },
+    { wch: 18 },
+    { wch: 25 },
+    { wch: 22 },
+    { wch: 26 },
   ];
+
+  estilizarCelda(wsCurva, 0, 0, ESTILO_TITULO);
+  for (let c = 0; c < 8; c++) {
+    estilizarCelda(wsCurva, c, filaEncabezadoCurva, ESTILO_ENCABEZADO_TABLA);
+  }
 
   for (let i = 0; i < todasLasFilas.length; i++) {
     const r = inicioCurva + i;
-    aplicarFormatoCelda(wsCurva, 2, r, FORMATO_COP);
-    aplicarFormatoCelda(wsCurva, 3, r, FORMATO_ENTERO);
-    aplicarFormatoCelda(wsCurva, 4, r, FORMATO_ENTERO);
-    aplicarFormatoCelda(wsCurva, 5, r, FORMATO_ENTERO);
-    aplicarFormatoCelda(wsCurva, 7, r, "+#,##0;-#,##0;0");
+    const esPar = i % 2 === 1;
+    estilizarCelda(wsCurva, 0, r, estiloFilaAlterna(esPar, "center"));
+    estilizarCelda(wsCurva, 1, r, estiloFilaAlterna(esPar, "left"));
+    estilizarCelda(wsCurva, 2, r, estiloFilaAlterna(esPar, "center"));
+    estilizarCelda(wsCurva, 3, r, estiloFilaAlterna(esPar, "right"), FORMATO_COP);
+    estilizarCelda(wsCurva, 4, r, estiloFilaAlterna(esPar, "right"), FORMATO_ENTERO);
+    estilizarCelda(wsCurva, 5, r, estiloFilaAlterna(esPar, "right"), FORMATO_ENTERO);
+    estilizarCelda(wsCurva, 6, r, estiloFilaAlterna(esPar, "right"), FORMATO_ENTERO);
+    estilizarCelda(wsCurva, 7, r, estiloFilaAlterna(esPar, "center"));
   }
 
   const wb = XLSX.utils.book_new();
