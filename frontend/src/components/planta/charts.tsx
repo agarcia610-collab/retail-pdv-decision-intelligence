@@ -48,13 +48,27 @@ function StoreTooltip({ active, payload }: TooltipProps<number, string>) {
   );
 }
 
-const OFFSET_ETIQUETA: Record<string, { dx: number; dy: number }> = {
-  "800": { dx: 0, dy: -12 },
-  "179": { dx: 0, dy: -12 },
-  "45": { dx: 12, dy: -12 },
-  "551": { dx: 24, dy: 18 },
-  "905": { dx: -24, dy: 18 },
-};
+function calcularDyEtiqueta(id: string, puntos: Tienda[]): number {
+  const ordenados = [...puntos].sort((a, b) => a.margenPct - b.margenPct || a.id.localeCompare(b.id));
+  const dyPorId: Record<string, number> = {};
+  for (let i = 0; i < ordenados.length; i++) {
+    const actual = ordenados[i]!;
+    let dy = -11;
+    for (let j = i - 1; j >= 0; j--) {
+      const prev = ordenados[j]!;
+      if (
+        Math.abs(actual.margenPct - prev.margenPct) <= 1.2 &&
+        Math.abs(actual.costoLaboralPct - prev.costoLaboralPct) <= 1.2 &&
+        dyPorId[prev.id] === -11
+      ) {
+        dy = 16;
+        break;
+      }
+    }
+    dyPorId[actual.id] = dy;
+  }
+  return dyPorId[id] ?? -11;
+}
 
 export type EstadoMatriz = Tienda["estado"];
 
@@ -274,11 +288,11 @@ export function EfficiencyMatrix({ tiendas, onSelect }: { tiendas: Tienda[]; onS
                   content={(props) => {
                     const { x, y, width, value } = props;
                     const id = String(value).split("·")[0]?.trim() ?? String(value);
-                    const off = OFFSET_ETIQUETA[id] ?? { dx: 0, dy: -11 };
+                    const dy = calcularDyEtiqueta(id, puntosFiltrados);
                     return (
                       <text
-                        x={Number(x) + Number(width ?? 0) / 2 + off.dx}
-                        y={Number(y) + off.dy}
+                        x={Number(x) + Number(width ?? 0) / 2}
+                        y={Number(y) + dy}
                         fill="var(--foreground)"
                         stroke="none"
                         textAnchor="middle"

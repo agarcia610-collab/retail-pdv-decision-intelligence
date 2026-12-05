@@ -157,6 +157,7 @@ function resumirRangoHoras(horas: string[]): string {
 
 function construirAccionRecomendada(tienda: Tienda, filas: FilaHorariaExportable[]): string {
   const horasExceso = filas.filter((f) => f.brechaDotacion > 0).map((f) => f.hora);
+  const horasDeficit = filas.filter((f) => f.brechaDotacion < 0).map((f) => f.hora);
   const horasValle = filas.filter((f) => f.alerta === "FRANJA_VALLE").map((f) => f.hora);
   const horasMadrugadaBajaVenta = filas
     .filter((f) => esHoraMadrugada(f.hora) && f.facturaPromedio < UMBRAL_TICKETS_MADRUGADA && f.personasRealesHorarias > 0)
@@ -166,26 +167,30 @@ function construirAccionRecomendada(tienda: Tienda, filas: FilaHorariaExportable
     .map((f) => f.hora);
 
   const acciones: string[] = [];
+  const prefijoEstado =
+    tienda.estado === "Óptimo"
+      ? "Óptimo (equilibrio financiero):"
+      : `${tienda.estado}:`;
 
   if (horasExceso.length > 0) {
     const filaRef = filas.find((f) => f.brechaDotacion > 0)!;
-    const picos = [...filas]
-      .sort((a, b) => b.vtaProm - a.vtaProm)
-      .slice(0, 2)
-      .map((f) => f.hora);
-    const rangoPico = picos.length > 0 ? resumirRangoHoras(picos) : "[horas pico]";
-    acciones.push(
-      `Ajustar personal en ${resumirRangoHoras(horasExceso)} donde hay ${filaRef.personasRealesHorarias} colab. reales vs. ${filaRef.personasNecesarias} óptimo; evaluar recorte o reasignación hacia picos de ${rangoPico} para capturar ahorro sobre recargos (${cop(tienda.ahorroMeta)} meta).`,
-    );
-  }
+    const etiquetaColab = filaRef.personasRealesHorarias === 1 ? "colab. real" : "colab. reales";
+    const accionCobertura =
+      horasDeficit.length > 0
+        ? `evaluar reasignación de personal desde ${resumirRangoHoras(horasExceso)} (${filaRef.personasRealesHorarias} ${etiquetaColab} vs. ${filaRef.personasNecesarias} óptimo) hacia horas con déficit ${resumirRangoHoras(horasDeficit)}`
+        : `evaluar recorte de extremo horario o ajuste de turno en ${resumirRangoHoras(horasExceso)} (${filaRef.personasRealesHorarias} ${etiquetaColab} vs. ${filaRef.personasNecesarias} óptimo; sin déficit en horas pico)`;
 
-  if (tienda.costoLaboralPct > META_COSTO) {
-    acciones.push(
-      `Costo laboral en [${pct(tienda.costoLaboralPct, 2)}] sobre meta ≤ ${META_COSTO.toFixed(1).replace(".", ",")}%; revisar turnos en franja nocturna/extremo horario y concentrar cobertura en horas con franja sugerida activa.`,
-    );
-  }
+    const sufijoRecargos =
+      tienda.ahorroMeta > 0
+        ? ` y gestionar recargos (${cop(tienda.costoExtras)} actuales) para capturar ${cop(tienda.ahorroMeta)} de ahorro meta.`
+        : ".";
 
-  if (tienda.estado === "Optimizable Malla" || tienda.ahorroMeta > 0) {
+    acciones.push(`${prefijoEstado} ${accionCobertura}${sufijoRecargos}`);
+  } else if (horasDeficit.length > 0) {
+    acciones.push(
+      `${prefijoEstado} reforzar personal en ${resumirRangoHoras(horasDeficit)} para cubrir picos de demanda sin afectar nivel de servicio.`,
+    );
+  } else if (tienda.estado === "Optimizable Malla" || tienda.ahorroMeta > 0) {
     const franjaRef =
       horasMadrugadaBajaVenta.length > 0
         ? resumirRangoHoras(horasMadrugadaBajaVenta)
@@ -194,12 +199,14 @@ function construirAccionRecomendada(tienda: Tienda, filas: FilaHorariaExportable
           : horasValle.length > 0
             ? resumirRangoHoras(horasValle)
             : "[horas valle/extremo horario]";
-    const prefijoEstado =
-      tienda.estado === "Óptimo"
-        ? "Óptimo (equilibrio financiero): validar ajuste de turnos en"
-        : `${tienda.estado}: enfocar ajuste de turnos en`;
     acciones.push(
-      `${prefijoEstado} ${franjaRef} y recargos (${cop(tienda.costoExtras)} actuales) para liberar ${cop(tienda.ahorroMeta)} de ahorro meta.`,
+      `${prefijoEstado} enfocar ajuste de turnos en ${franjaRef} y gestionar recargos (${cop(tienda.costoExtras)} actuales) para liberar ${cop(tienda.ahorroMeta)} de ahorro meta.`,
+    );
+  }
+
+  if (tienda.costoLaboralPct > META_COSTO) {
+    acciones.push(
+      `Costo laboral en [${pct(tienda.costoLaboralPct, 2)}] sobre meta ≤ ${META_COSTO.toFixed(1).replace(".", ",")}%; revisar turnos en franja nocturna/extremo horario y concentrar cobertura en horas con franja sugerida activa.`,
     );
   }
 
