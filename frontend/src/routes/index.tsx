@@ -47,7 +47,7 @@ import {
   type PuntoCurva,
   type Tienda,
 } from "@/lib/planta";
-import { descargarInformeExcel } from "@/lib/informe";
+import { descargarInformeExcel, generarAccionRecomendadaTienda } from "@/lib/informe";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -635,7 +635,7 @@ function Index() {
                 </dl>
                 <div className="detail-action">
                   <h3>Acción recomendada</h3>
-                  <p>{detalle.accion}</p>
+                  <p>{generarAccionRecomendadaTienda(detalle, curvaTienda?.id === detalle.id && curvaReal ? curvaReal : undefined)}</p>
                 </div>
                 <Button
                   variant="outline"

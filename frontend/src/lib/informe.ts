@@ -128,8 +128,31 @@ function construirFilasHorarias(tienda: Tienda, curvaBase?: PuntoCurva[]): FilaH
 
 function resumirRangoHoras(horas: string[]): string {
   if (horas.length === 0) return "";
-  if (horas.length === 1) return `[${horas[0]}]`;
-  return `[${horas[0]}–${horas[horas.length - 1]}]`;
+  const parseadas = horas
+    .map((h) => ({ texto: h, num: Number.parseInt(h.replace(/[^0-9]/g, ""), 10) }))
+    .filter((x) => !Number.isNaN(x.num))
+    .sort((a, b) => a.num - b.num);
+
+  if (parseadas.length === 0) return `[${horas.join(", ")}]`;
+
+  const grupos: string[] = [];
+  let inicio = parseadas[0]!;
+  let fin = parseadas[0]!;
+
+  for (let i = 1; i < parseadas.length; i++) {
+    const actual = parseadas[i]!;
+    if (actual.num === fin.num) continue;
+    if (actual.num === fin.num + 1) {
+      fin = actual;
+    } else {
+      grupos.push(inicio.num === fin.num ? inicio.texto : `${inicio.texto}–${fin.texto}`);
+      inicio = actual;
+      fin = actual;
+    }
+  }
+  grupos.push(inicio.num === fin.num ? inicio.texto : `${inicio.texto}–${fin.texto}`);
+
+  return `[${grupos.join(", ")}]`;
 }
 
 function construirAccionRecomendada(tienda: Tienda, filas: FilaHorariaExportable[]): string {
@@ -150,9 +173,9 @@ function construirAccionRecomendada(tienda: Tienda, filas: FilaHorariaExportable
       .sort((a, b) => b.vtaProm - a.vtaProm)
       .slice(0, 2)
       .map((f) => f.hora);
-    const rangoPico = picos.length > 1 ? `[${picos[0]}–${picos[1]}]` : picos[0] ? `[${picos[0]}]` : "[horas pico]";
+    const rangoPico = picos.length > 0 ? resumirRangoHoras(picos) : "[horas pico]";
     acciones.push(
-      `Ajustar dotación en ${resumirRangoHoras(horasExceso)} donde hay ${filaRef.personasRealesHorarias} colab. reales vs. ${filaRef.personasNecesarias} óptimo; evaluar recorte o reasignación hacia picos de ${rangoPico} para capturar ahorro sobre recargos (${cop(tienda.ahorroMeta)} meta).`,
+      `Ajustar personal en ${resumirRangoHoras(horasExceso)} donde hay ${filaRef.personasRealesHorarias} colab. reales vs. ${filaRef.personasNecesarias} óptimo; evaluar recorte o reasignación hacia picos de ${rangoPico} para capturar ahorro sobre recargos (${cop(tienda.ahorroMeta)} meta).`,
     );
   }
 
@@ -171,22 +194,31 @@ function construirAccionRecomendada(tienda: Tienda, filas: FilaHorariaExportable
           : horasValle.length > 0
             ? resumirRangoHoras(horasValle)
             : "[horas valle/extremo horario]";
+    const prefijoEstado =
+      tienda.estado === "Óptimo"
+        ? "Óptimo (equilibrio financiero): validar ajuste de turnos en"
+        : `${tienda.estado}: enfocar ajuste de turnos en`;
     acciones.push(
-      `Optimizable Malla: enfocar ajuste de turnos en ${franjaRef} y recargos (${cop(tienda.costoExtras)} actuales) para liberar ${cop(tienda.ahorroMeta)} de ahorro meta.`,
+      `${prefijoEstado} ${franjaRef} y recargos (${cop(tienda.costoExtras)} actuales) para liberar ${cop(tienda.ahorroMeta)} de ahorro meta.`,
     );
   }
 
   if (tienda.margenPct < MARGEN_SALUDABLE) {
     acciones.push(
-      `Margen en [${pct(tienda.margenPct)}] bajo umbral ≥ ${MARGEN_SALUDABLE.toFixed(1).replace(".", ",")}%; priorizar mezcla de categorías de mayor margen y evitar sobre-dotación en horas de baja facturación.`,
+      `Margen en [${pct(tienda.margenPct)}] bajo umbral ≥ ${MARGEN_SALUDABLE.toFixed(1).replace(".", ",")}%; priorizar mezcla de categorías de mayor margen y evitar exceso de personal en horas de baja facturación.`,
     );
   }
 
   if (acciones.length === 0) {
-    return `Operación sana (Nómina ${pct(tienda.costoLaboralPct, 2)} ≤ ${META_COSTO}% · Margen ${pct(tienda.margenPct)} ≥ ${MARGEN_SALUDABLE}%); mantener dotación en franja sugerida y revisar solo aperturas/cierres de baja venta (< 15 tickets/h).`;
+    return `Operación sana (Nómina ${pct(tienda.costoLaboralPct, 2)} ≤ ${META_COSTO}% · Margen ${pct(tienda.margenPct)} ≥ ${MARGEN_SALUDABLE}%); mantener personal en franja sugerida y revisar solo aperturas/cierres de baja venta (< 15 tickets/h).`;
   }
 
   return acciones.join(" ");
+}
+
+export function generarAccionRecomendadaTienda(tienda: Tienda, curvaBase?: PuntoCurva[]): string {
+  const filas = construirFilasHorarias(tienda, curvaBase);
+  return construirAccionRecomendada(tienda, filas);
 }
 
 function nombreArchivoInforme(filtros: Filtros, opciones: OpcionesInforme | undefined, extension: "csv" | "xlsx") {
