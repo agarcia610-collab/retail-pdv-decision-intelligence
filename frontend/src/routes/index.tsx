@@ -9,7 +9,6 @@ import {
   ChevronRight,
   CircleDollarSign,
   ClipboardList,
-  Cross,
   Filter,
   PanelLeftClose,
   PanelLeftOpen,
@@ -335,9 +334,11 @@ function Index() {
         <header className="app-header">
           <div className="header-inner">
             <div className="brand">
-              <span className="flex size-10 items-center justify-center rounded-full bg-[#0d7a3e] text-white ring-2 ring-[#e11d48]/80">
-                <Cross className="size-5" strokeWidth={3} />
-              </span>
+              <img
+                src="/branding/copservir-icon.png"
+                alt="Isotipo COPSERVIR"
+                className="size-10 shrink-0 object-contain"
+              />
               <div>
                 <div className="flex items-center gap-1.5">
                   <span className="brand-name text-[#0d7a3e]">COPSERVIR</span>
