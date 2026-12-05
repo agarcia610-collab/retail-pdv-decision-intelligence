@@ -172,23 +172,36 @@ function construirAccionRecomendada(tienda: Tienda, filas: FilaHorariaExportable
       ? "Óptimo (equilibrio financiero):"
       : `${tienda.estado}:`;
 
+  const pctSobreRecargos =
+    tienda.costoExtras > 0 && tienda.ahorroMeta > 0
+      ? ` (${pct((tienda.ahorroMeta / tienda.costoExtras) * 100, 1)} de los ${cop(tienda.costoExtras)} en recargos actuales)`
+      : tienda.costoExtras > 0
+        ? ` (sobre ${cop(tienda.costoExtras)} en recargos actuales)`
+        : "";
+
+  const metaIntro =
+    tienda.ahorroMeta > 0
+      ? `para lograr ${cop(tienda.ahorroMeta)} de ahorro meta${pctSobreRecargos}, `
+      : "";
+
   if (horasExceso.length > 0) {
     const filaRef = filas.find((f) => f.brechaDotacion > 0)!;
     const etiquetaColab = filaRef.personasRealesHorarias === 1 ? "colab. real" : "colab. reales";
-    const accionCobertura =
-      horasDeficit.length > 0
-        ? `evaluar reasignación de personal desde ${resumirRangoHoras(horasExceso)} (${filaRef.personasRealesHorarias} ${etiquetaColab} vs. ${filaRef.personasNecesarias} óptimo) hacia horas con déficit ${resumirRangoHoras(horasDeficit)}`
-        : `evaluar recorte de extremo horario o ajuste de turno en ${resumirRangoHoras(horasExceso)} (${filaRef.personasRealesHorarias} ${etiquetaColab} vs. ${filaRef.personasNecesarias} óptimo; sin déficit en horas pico)`;
+    const rangoExceso = resumirRangoHoras(horasExceso);
 
-    const sufijoRecargos =
-      tienda.ahorroMeta > 0
-        ? ` y gestionar recargos (${cop(tienda.costoExtras)} actuales) para capturar ${cop(tienda.ahorroMeta)} de ahorro meta.`
-        : ".";
-
-    acciones.push(`${prefijoEstado} ${accionCobertura}${sufijoRecargos}`);
+    if (horasDeficit.length > 0) {
+      const rangoDeficit = resumirRangoHoras(horasDeficit);
+      acciones.push(
+        `${prefijoEstado} ${metaIntro}contraste la demanda POS en ${rangoExceso} (${filaRef.personasRealesHorarias} ${etiquetaColab} vs. ${filaRef.personasNecesarias} óptimo), reasigne personal hacia horas con déficit ${rangoDeficit}, escalone descansos y entradas/salidas para contener recargos nocturnos, dominicales y festivos, y valide la cobertura horaria antes de publicar la malla.`,
+      );
+    } else {
+      acciones.push(
+        `${prefijoEstado} ${metaIntro}contraste la demanda POS en ${rangoExceso} (${filaRef.personasRealesHorarias} ${etiquetaColab} vs. ${filaRef.personasNecesarias} óptimo; sin déficit en horas pico), recorte o desplace la apertura/cierre de turno en esas horas de baja venta, ajuste descansos y entradas/salidas para contener recargos nocturnos, dominicales y festivos, y valide que la cobertura horaria quede íntegra antes de publicar la malla.`,
+      );
+    }
   } else if (horasDeficit.length > 0) {
     acciones.push(
-      `${prefijoEstado} reforzar personal en ${resumirRangoHoras(horasDeficit)} para cubrir picos de demanda sin afectar nivel de servicio.`,
+      `${prefijoEstado} ${metaIntro}refuerce personal en ${resumirRangoHoras(horasDeficit)} desplazando traslapes desde horas de menor tráfico para cubrir picos de demanda sin generar horas extras ni deteriorar el nivel de servicio.`,
     );
   } else if (tienda.estado === "Optimizable Malla" || tienda.ahorroMeta > 0) {
     const franjaRef =
@@ -200,24 +213,24 @@ function construirAccionRecomendada(tienda: Tienda, filas: FilaHorariaExportable
             ? resumirRangoHoras(horasValle)
             : "[horas valle/extremo horario]";
     acciones.push(
-      `${prefijoEstado} enfocar ajuste de turnos en ${franjaRef} y gestionar recargos (${cop(tienda.costoExtras)} actuales) para liberar ${cop(tienda.ahorroMeta)} de ahorro meta.`,
+      `${prefijoEstado} ${metaIntro}audite la demanda POS en ${franjaRef}, reduzca o reasigne personal en horas bajo umbral/valle hacia franjas de mayor venta, ajuste inicio/cierre de turnos y descansos para contener recargos nocturnos, dominicales, festivos y extras, y valide cobertura en la curva horaria antes de publicar la malla.`,
     );
   }
 
   if (tienda.costoLaboralPct > META_COSTO) {
     acciones.push(
-      `Costo laboral en [${pct(tienda.costoLaboralPct, 2)}] sobre meta ≤ ${META_COSTO.toFixed(1).replace(".", ",")}%; revisar turnos en franja nocturna/extremo horario y concentrar cobertura en horas con franja sugerida activa.`,
+      `Costo laboral en [${pct(tienda.costoLaboralPct, 2)}] sobre meta ≤ ${META_COSTO.toFixed(1).replace(".", ",")}%; priorice turnos dentro de la franja sugerida activa y restrinja extensiones de jornada en extremo horario.`,
     );
   }
 
   if (tienda.margenPct < MARGEN_SALUDABLE) {
     acciones.push(
-      `Margen en [${pct(tienda.margenPct)}] bajo umbral ≥ ${MARGEN_SALUDABLE.toFixed(1).replace(".", ",")}%; priorizar mezcla de categorías de mayor margen y evitar exceso de personal en horas de baja facturación.`,
+      `Margen en [${pct(tienda.margenPct)}] bajo umbral ≥ ${MARGEN_SALUDABLE.toFixed(1).replace(".", ",")}%; impulse mezcla de categorías de mayor margen y evite exceso de personal en horas de baja facturación.`,
     );
   }
 
   if (acciones.length === 0) {
-    return `Operación sana (Nómina ${pct(tienda.costoLaboralPct, 2)} ≤ ${META_COSTO}% · Margen ${pct(tienda.margenPct)} ≥ ${MARGEN_SALUDABLE}%); mantener personal en franja sugerida y revisar solo aperturas/cierres de baja venta (< 15 tickets/h).`;
+    return `Operación sana (Nómina ${pct(tienda.costoLaboralPct, 2)} ≤ ${META_COSTO}% · Margen ${pct(tienda.margenPct)} ≥ ${MARGEN_SALUDABLE}%); mantenga el personal alineado a la franja sugerida, controle aperturas/cierres de baja venta (< 15 tickets/h) y preserve la programación actual de descansos para evitar recargos adicionales.`;
   }
 
   return acciones.join(" ");
