@@ -16,6 +16,8 @@ export interface OpcionesInforme {
   periodo?: string;
   fuente?: string;
   escenario?: EscenarioSeleccionado | null;
+  escenarioOperativo?: string;
+  umbralVentaHoraCop?: number;
   curvasPorTienda?: Record<string, PuntoCurva[]>;
 }
 
@@ -105,8 +107,8 @@ function construirFilasHorarias(tienda: Tienda, curvaBase?: PuntoCurva[]): FilaH
     const sugeridaActiva =
       ext.franjaSugerida !== undefined
         ? typeof ext.franjaSugerida === "boolean"
-          ? ext.franjaSugerida && !madrugadaBajaVenta
-          : ext.franjaSugerida > 0 && !madrugadaBajaVenta
+          ? ext.franjaSugerida
+          : ext.franjaSugerida > 0
         : p.alerta !== "FRANJA_VALLE" && !madrugadaBajaVenta && demandaSuficiente;
 
     return {
@@ -537,7 +539,14 @@ export async function generarLibroExcel(
     size: 13,
     color: { argb: "FF0F172A" },
   };
-  wsCurva.addRow(["Periodo", periodoTexto, "Tienda filtro", filtros.tienda]);
+  wsCurva.addRow([
+    "Periodo",
+    periodoTexto,
+    "Tienda filtro",
+    filtros.tienda,
+    ...(opciones?.escenarioOperativo ? ["Escenario", opciones.escenarioOperativo] : []),
+    ...(opciones?.umbralVentaHoraCop !== undefined ? ["Umbral/h (COP)", opciones.umbralVentaHoraCop] : []),
+  ]);
   wsCurva.addRow([]);
   wsCurva.addRow([
     "Cod",

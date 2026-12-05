@@ -217,15 +217,33 @@ function Index() {
     };
   }, [curvaTienda?.id, periodo, escenarioOperativo]);
 
-  function exportar() {
-    descargarInformeExcel(
+  async function exportar() {
+    let curvas: Record<string, PuntoCurva[]> | undefined;
+    if (curvaTienda && curvaReal) {
+      curvas = { [curvaTienda.id]: curvaReal };
+    } else if (tiendas.length === 1 && fuenteDatos === "PostgreSQL") {
+      try {
+        const res = await fetchCurvaTienda(tiendas[0]!.id, periodo, escenarioOperativo);
+        curvas = { [tiendas[0]!.id]: res.puntos };
+      } catch {
+        // Mantiene respaldo local si falla la red
+      }
+    }
+
+    await descargarInformeExcel(
       tiendas,
       { ...filtros, estado },
       {
         periodo,
         fuente: fuenteDatos,
         escenario: escenarioActivo,
-        ...(curvaTienda && curvaReal ? { curvasPorTienda: { [curvaTienda.id]: curvaReal } } : {}),
+        ...(escenarioAplicado
+          ? {
+              escenarioOperativo: escenarioAplicado.nombre_escenario,
+              umbralVentaHoraCop: escenarioAplicado.umbral_venta_hora_cop,
+            }
+          : {}),
+        ...(curvas ? { curvasPorTienda: curvas } : {}),
       },
     );
     setDescargado(true);
@@ -622,11 +640,34 @@ function Index() {
                 <Button
                   variant="outline"
                   className="mt-2"
-                  onClick={() => {
-                    descargarInformeExcel(
+                  onClick={async () => {
+                    let curvas: Record<string, PuntoCurva[]> | undefined;
+                    let escNombre = escenarioAplicado?.nombre_escenario;
+                    let escUmbral = escenarioAplicado?.umbral_venta_hora_cop;
+
+                    if (curvaTienda?.id === detalle.id && curvaReal) {
+                      curvas = { [detalle.id]: curvaReal };
+                    } else if (fuenteDatos === "PostgreSQL") {
+                      try {
+                        const res = await fetchCurvaTienda(detalle.id, periodo, escenarioOperativo);
+                        curvas = { [detalle.id]: res.puntos };
+                        escNombre = res.escenarioAplicado?.nombre_escenario;
+                        escUmbral = res.escenarioAplicado?.umbral_venta_hora_cop;
+                      } catch {
+                        // Respaldo local si falla la red
+                      }
+                    }
+
+                    await descargarInformeExcel(
                       [detalle],
                       { zona: detalle.zona, ciudad: detalle.ciudad, tienda: detalle.id },
-                      { periodo, fuente: fuenteDatos },
+                      {
+                        periodo,
+                        fuente: fuenteDatos,
+                        ...(escNombre ? { escenarioOperativo: escNombre } : {}),
+                        ...(escUmbral !== undefined ? { umbralVentaHoraCop: escUmbral } : {}),
+                        ...(curvas ? { curvasPorTienda: curvas } : {}),
+                      },
                     );
                   }}
                 >
