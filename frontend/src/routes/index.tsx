@@ -24,7 +24,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Selector } from "@/components/planta/filters";
 import { DemandCurve, EfficiencyMatrix } from "@/components/planta/charts";
 import { EscenariosTurnos, type EscenarioSeleccionado } from "@/components/planta/escenarios";
-import { fetchCurvaTienda, fetchTiendasMatriz } from "@/lib/api";
+import {
+  fetchCurvaTienda,
+  fetchEscenariosOperativosTienda,
+  fetchTiendasMatriz,
+  type EscenarioAplicadoAPI,
+  type EscenarioOperativo,
+} from "@/lib/api";
 import {
   ESTADOS,
   TIENDAS,
@@ -140,6 +146,9 @@ function Index() {
   const [detalle, setDetalle] = useState<Tienda | null>(null);
   const [descargado, setDescargado] = useState(false);
   const [escenarioActivo, setEscenarioActivo] = useState<EscenarioSeleccionado | null>(null);
+  const [escenarioOperativo, setEscenarioOperativo] = useState<string>("CONSOLIDADO");
+  const [escenariosOperativos, setEscenariosOperativos] = useState<EscenarioOperativo[]>([]);
+  const [escenarioAplicado, setEscenarioAplicado] = useState<EscenarioAplicadoAPI | null>(null);
 
   useEffect(() => {
     let activo = true;
@@ -169,27 +178,55 @@ function Index() {
   useEffect(() => {
     if (!curvaTienda) return;
     let activo = true;
-    fetchCurvaTienda(curvaTienda.id, periodo)
+    fetchEscenariosOperativosTienda(curvaTienda.id)
+      .then((res) => {
+        if (!activo) return;
+        setEscenariosOperativos(res.escenarios);
+        setEscenarioOperativo((prev) =>
+          prev === "CONSOLIDADO" || res.escenarios.some((e) => e.codigo_escenario === prev) ? prev : "CONSOLIDADO",
+        );
+      })
+      .catch(() => {
+        if (!activo) return;
+        setEscenariosOperativos([]);
+        setEscenarioOperativo("CONSOLIDADO");
+      });
+    return () => {
+      activo = false;
+    };
+  }, [curvaTienda?.id]);
+
+  useEffect(() => {
+    if (!curvaTienda) return;
+    let activo = true;
+    fetchCurvaTienda(curvaTienda.id, periodo, escenarioOperativo)
       .then((res) => {
         if (!activo) return;
         setCurvaReal(res.puntos);
         setPresupuestoCurva(res.presupuesto);
+        setEscenarioAplicado(res.escenarioAplicado ?? null);
       })
       .catch(() => {
         if (!activo) return;
         setCurvaReal(undefined);
         setPresupuestoCurva(undefined);
+        setEscenarioAplicado(null);
       });
     return () => {
       activo = false;
     };
-  }, [curvaTienda?.id, periodo]);
+  }, [curvaTienda?.id, periodo, escenarioOperativo]);
 
   function exportar() {
     descargarInformeExcel(
       tiendas,
       { ...filtros, estado },
-      { periodo, fuente: fuenteDatos, escenario: escenarioActivo },
+      {
+        periodo,
+        fuente: fuenteDatos,
+        escenario: escenarioActivo,
+        ...(curvaTienda && curvaReal ? { curvasPorTienda: { [curvaTienda.id]: curvaReal } } : {}),
+      },
     );
     setDescargado(true);
     setTimeout(() => setDescargado(false), 3500);
@@ -392,13 +429,50 @@ function Index() {
               <div className="chart-grid" style={{ gridTemplateColumns: "1fr" }}>
                 <EfficiencyMatrix tiendas={tiendas} onSelect={setDetalle} />
                 {curvaTienda && (
-                  <DemandCurve
-                    tienda={curvaTienda}
-                    tiendas={tiendas}
-                    onChange={setCurvaId}
-                    curvaReal={curvaReal ?? null}
-                    presupuesto={presupuestoCurva ?? null}
-                  />
+                  <div className="flex flex-col gap-3">
+                    {escenariosOperativos.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <label htmlFor="escenario-operativo" className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                            Escenario operativo ({curvaTienda.horario24h ? "24H · 8 escenarios" : "Diurno · 2 escenarios"})
+                          </label>
+                          <Selector
+                            id="escenario-operativo"
+                            label="Escenario operativo"
+                            value={escenarioOperativo}
+                            onChange={setEscenarioOperativo}
+                            options={[
+                              { value: "CONSOLIDADO", label: "Consolidado 24 horas (Todos los días)" },
+                              ...escenariosOperativos.map((e) => ({
+                                value: e.codigo_escenario,
+                                label: `${e.nombre_escenario} (${e.tramos.map((tr) => tr.etiqueta_horario).join(" / ")})`,
+                              })),
+                            ]}
+                            className="filter-select min-w-[320px]"
+                          />
+                        </div>
+                        {escenarioAplicado && (
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                            <span>
+                              Umbral/h: <strong className="text-slate-900">{cop(escenarioAplicado.umbral_venta_hora_cop)}</strong>
+                            </span>
+                            {escenarioAplicado.origen_umbral === "SINTETICO_PROVISIONAL" && (
+                              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-semibold text-amber-800">
+                                Provisional 1,00× hábil
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <DemandCurve
+                      tienda={curvaTienda}
+                      tiendas={tiendas}
+                      onChange={setCurvaId}
+                      curvaReal={curvaReal ?? null}
+                      presupuesto={presupuestoCurva ?? null}
+                    />
+                  </div>
                 )}
               </div>
             </div>

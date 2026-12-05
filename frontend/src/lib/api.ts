@@ -20,6 +20,46 @@ interface RegistroMatrizAPI {
   accion_recomendada: string;
 }
 
+export interface EscenarioAplicadoAPI {
+  codigo_escenario: string;
+  nombre_escenario: string;
+  tipo_servicio: string;
+  cruza_medianoche: boolean;
+  regla_venta_min?: string;
+  umbral_venta_hora_cop: number;
+  umbral_corte_franja_cop?: number;
+  origen_umbral: string;
+  horas_bloque?: number;
+  horas_sugeridas_activas?: number;
+  venta_mediana_bloque_cop?: number;
+  tickets_medianos_bloque?: number;
+}
+
+export interface EscenarioOperativo {
+  codigo_escenario: string;
+  nombre_escenario: string;
+  tipo_servicio: "DIURNO" | "NOCTURNO";
+  cruza_medianoche: boolean;
+  regla_venta_min: string;
+  umbral_venta_hora_cop: number;
+  origen_umbral: string;
+  horas_operacion: number;
+  tramos: {
+    tramo: number;
+    hora_inicio: number;
+    hora_fin: number;
+    etiqueta_horario: string;
+  }[];
+}
+
+export interface RespuestaEscenariosOperativosAPI {
+  id_tienda: string;
+  nombre_tienda: string;
+  es_24_horas: boolean;
+  labora_domingo: boolean;
+  escenarios: EscenarioOperativo[];
+}
+
 interface RespuestaCurvaAPI {
   tienda: {
     id_tienda: string;
@@ -27,14 +67,18 @@ interface RespuestaCurvaAPI {
     formato: string;
     personas_presupuesto: number;
   };
+  escenario_aplicado?: EscenarioAplicadoAPI;
   curva_horaria: {
     hora: string;
     hora_num: number;
+    es_dia_siguiente?: boolean;
     promedio_tickets: number;
     promedio_ventas_cop: number;
     max_tickets: number;
     dias_observados: number;
+    colaboradores_reales?: number;
     colaboradores_sugeridos: number;
+    franja_sugerida?: boolean;
     alerta_franja: string;
   }[];
 }
@@ -68,10 +112,26 @@ export async function fetchTiendasMatriz(anioMes?: string): Promise<Tienda[]> {
   }));
 }
 
-export async function fetchCurvaTienda(idTienda: string, anioMes?: string): Promise<{ puntos: PuntoCurva[]; presupuesto: number }> {
+export async function fetchEscenariosOperativosTienda(
+  idTienda: string,
+): Promise<RespuestaEscenariosOperativosAPI> {
+  const url = `${API_BASE}/api/tiendas/${encodeURIComponent(idTienda)}/escenarios-operativos`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Error HTTP ${res.status}`);
+  return (await res.json()) as RespuestaEscenariosOperativosAPI;
+}
+
+export async function fetchCurvaTienda(
+  idTienda: string,
+  anioMes?: string,
+  escenario?: string,
+): Promise<{ puntos: PuntoCurva[]; presupuesto: number; escenarioAplicado?: EscenarioAplicadoAPI }> {
   const url = new URL(`${API_BASE}/api/curva-horaria/${encodeURIComponent(idTienda)}`);
   if (anioMes && anioMes !== "Q1") {
     url.searchParams.set("anio_mes", anioMes);
+  }
+  if (escenario && escenario !== "CONSOLIDADO") {
+    url.searchParams.set("escenario", escenario);
   }
 
   const res = await fetch(url.toString());
@@ -84,9 +144,13 @@ export async function fetchCurvaTienda(idTienda: string, anioMes?: string): Prom
       tickets: Number(h.promedio_tickets.toFixed(1)),
       optimos: h.colaboradores_sugeridos,
       ventasProm: Math.round(h.promedio_ventas_cop),
+      ...(h.colaboradores_reales !== undefined ? { personasReales: h.colaboradores_reales } : {}),
+      ...(h.franja_sugerida !== undefined ? { franjaSugerida: h.franja_sugerida ? 1 : 0 } : {}),
+      ...(h.es_dia_siguiente !== undefined ? { esDiaSiguiente: h.es_dia_siguiente } : {}),
       alerta: h.alerta_franja,
     })),
     presupuesto: json.tienda.personas_presupuesto,
+    ...(json.escenario_aplicado ? { escenarioAplicado: json.escenario_aplicado } : {}),
   };
 }
 

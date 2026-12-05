@@ -25,6 +25,9 @@ export interface PuntoCurva {
   tickets: number;
   optimos: number;
   ventasProm?: number;
+  personasReales?: number;
+  franjaSugerida?: number;
+  esDiaSiguiente?: boolean;
   alerta?: string;
 }
 
